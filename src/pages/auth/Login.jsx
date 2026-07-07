@@ -3,19 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { loginUser } from '../../services/authService';
 import logo from '../../assets/hero.png';
 
-// Password rules — all must pass before the request is even sent
-const PASSWORD_RULES = [
-  { test: (pw) => pw.length >= 8,           message: 'At least 8 characters' },
-  { test: (pw) => /[A-Z]/.test(pw),         message: 'At least one uppercase letter' },
-  { test: (pw) => /[a-z]/.test(pw),         message: 'At least one lowercase letter' },
-  { test: (pw) => /[0-9]/.test(pw),         message: 'At least one number' },
-  { test: (pw) => /[^A-Za-z0-9]/.test(pw),  message: 'At least one special character (!@#$…)' },
-];
-
-function validatePassword(password) {
-  return PASSWORD_RULES.filter((rule) => !rule.test(password)).map((r) => r.message);
-}
-
 function Login() {
   const navigate = useNavigate();
   const [formData, setFormData]     = useState({ email: '', password: '' });
@@ -44,9 +31,6 @@ function Login() {
 
     if (!formData.password) {
       newErrors.password = 'Password is required.';
-    } else {
-      const problems = validatePassword(formData.password);
-      if (problems.length > 0) newErrors.password = problems[0];
     }
 
     if (Object.keys(newErrors).length > 0) {
