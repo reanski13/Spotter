@@ -4,13 +4,10 @@ import {
   Bell,
   CalendarDays,
   Check,
-  ChevronRight,
-  CreditCard,
   Dumbbell,
   LayoutGrid,
   LogOut,
   Pencil,
-  Shield,
   Sparkles,
   SquareActivity,
   UserCircle2,
@@ -27,13 +24,6 @@ const activityLevelsTable = [
 ];
 
 const currentActivityLevel = activityLevelsTable[1];
-
-const accountSettingsTable = [
-  { setting_id: 'set_personal', label: 'Personal Info', icon: UserCircle2 },
-  { setting_id: 'set_notifications', label: 'Notifications', icon: Bell },
-  { setting_id: 'set_privacy', label: 'Privacy & Security', icon: Shield },
-  { setting_id: 'set_subscriptions', label: 'Subscriptions', icon: CreditCard },
-];
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, to: '/dashboard' },
@@ -455,34 +445,15 @@ function Profile() {
                   </div>
                 </article>
 
-                <article className="rounded-[18px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015)]">
-                  <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Account Settings</h3>
-
-                  <div className="mt-3 divide-y divide-white/6 overflow-hidden rounded-[14px] border border-white/6">
-                    {accountSettingsTable.map(({ setting_id, label, icon: Icon }) => (
-                      <button
-                        key={setting_id}
-                        type="button"
-                        onClick={setting_id === 'set_personal' ? () => setIsEditProfileOpen(true) : undefined}
-                        className="flex w-full items-center justify-between bg-[#0f1615]/90 px-4 py-3.5 text-left transition hover:bg-white/[0.04]"
-                      >
-                        <span className="flex items-center gap-3 text-[0.9rem] text-[#dbe8e6]">
-                          <Icon size={16} className="text-[#97a7a5]" />
-                          {label}
-                        </span>
-                        <ChevronRight size={15} className="text-[#728784]" />
-                      </button>
-                    ))}
-
-                    <button
-                      type="button"
-                      onClick={() => setIsLogoutModalOpen(true)}
-                      className="flex w-full items-center gap-3 bg-[#0f1615]/90 px-4 py-3.5 text-left text-[0.9rem] font-medium text-[#ff8a7a] transition hover:bg-[#2a1410]"
-                    >
-                      <LogOut size={16} />
-                      Logout
-                    </button>
-                  </div>
+                <article className="rounded-[16px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_28px_rgba(185,140,255,0.06)]">
+                  <button
+                    type="button"
+                    onClick={() => setIsLogoutModalOpen(true)}
+                    className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-white/8 bg-[#0f1615] px-4 py-3 text-[0.9rem] font-medium text-[#ff8a7a] transition hover:border-[#ff8a7a]/30 hover:bg-[#2a1410] hover:text-[#ffb3a8]"
+                  >
+                    <LogOut size={16} />
+                    Logout
+                  </button>
                 </article>
               </section>
             </div>
