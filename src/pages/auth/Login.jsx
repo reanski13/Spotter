@@ -1,20 +1,38 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { loginUser } from '../../services/authService';
+import { loginUser, waitForCurrentUser } from '../../services/authService';
 import logo from '../../assets/hero.png';
 
 function Login() {
   const navigate = useNavigate();
-  const [formData, setFormData]     = useState({ email: '', password: '' });
-  const [loading, setLoading]       = useState(false);
-  const [errors, setErrors]         = useState({});
+
+  const [formData, setFormData] = useState({
+    email: '',
+    password: '',
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState({});
   const [globalError, setGlobalError] = useState('');
 
   function handleChange(event) {
     const { name, value } = event.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
-    if (errors[name])  setErrors((prev) => ({ ...prev, [name]: '' }));
-    if (globalError)   setGlobalError('');
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+
+    if (errors[name]) {
+      setErrors((prev) => ({
+        ...prev,
+        [name]: '',
+      }));
+    }
+
+    if (globalError) {
+      setGlobalError('');
+    }
   }
 
   async function handleSubmit(event) {
@@ -39,11 +57,25 @@ function Login() {
     }
 
     setLoading(true);
+
     try {
-      await loginUser({ email: formData.email, password: formData.password });
-      navigate('/dashboard');
+      const loginData = await loginUser({
+        email: formData.email,
+        password: formData.password,
+      });
+
+      console.log('Login successful:', loginData.user);
+
+      const confirmedUser = await waitForCurrentUser();
+
+      if (!confirmedUser) {
+        throw new Error('Login was successful, but the session was not saved. Please try again.');
+      }
+
+      navigate('/dashboard', { replace: true });
     } catch (error) {
       const raw = error.message || '';
+
       if (/invalid.*credential|wrong.*password|user.*not.*found/i.test(raw)) {
         setGlobalError('Incorrect email or password. Please try again.');
       } else if (/email.*not.*confirmed/i.test(raw)) {
@@ -64,7 +96,6 @@ function Login() {
       <div className="pointer-events-none absolute right-[-8rem] bottom-[6rem] h-[22rem] w-[22rem] rounded-full bg-[#42ffd2]/10 blur-[140px]" />
 
       <div className="relative z-10 w-full max-w-md bg-[linear-gradient(180deg,#121816_0%,#101715_100%)] border border-white/7 rounded-2xl p-8 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_32px_rgba(181,140,255,0.06)]">
-
         <div className="mb-8 text-center">
           <img src={logo} alt="Spotter logo" className="h-14 w-14 object-contain mx-auto mb-3" />
           <h1 className="text-3xl font-bold text-[#dce9e7]">Welcome Back</h1>
@@ -79,17 +110,24 @@ function Login() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-
           <div>
-            <label htmlFor="email" className="block text-sm font-medium mb-2">Email Address</label>
+            <label htmlFor="email" className="block text-sm font-medium mb-2">
+              Email Address
+            </label>
             <input
-              id="email" type="email" name="email"
-              value={formData.email} onChange={handleChange}
-              required placeholder="Enter your email"
-              className={`w-full rounded-lg bg-[#0b1715] border px-4 py-3 text-[#deece9] placeholder-[#6f8381] focus:outline-none focus:ring-2 transition
-                ${errors.email
+              id="email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              value={formData.email}
+              onChange={handleChange}
+              required
+              placeholder="Enter your email"
+              className={`w-full rounded-lg bg-[#0b1715] border px-4 py-3 text-[#deece9] placeholder-[#6f8381] focus:outline-none focus:ring-2 transition ${
+                errors.email
                   ? 'border-red-500/60 focus:border-red-500/60 focus:ring-red-500/15'
-                  : 'border-white/10 focus:border-[#b89bff]/40 focus:ring-[#b89bff]/15'}`}
+                  : 'border-white/10 focus:border-[#b89bff]/40 focus:ring-[#b89bff]/15'
+              }`}
             />
             {errors.email && (
               <p className="mt-1.5 text-xs text-red-400 flex items-center gap-1">
@@ -99,15 +137,23 @@ function Login() {
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm font-medium mb-2">Password</label>
+            <label htmlFor="password" className="block text-sm font-medium mb-2">
+              Password
+            </label>
             <input
-              id="password" type="password" name="password"
-              value={formData.password} onChange={handleChange}
-              required placeholder="Enter your password"
-              className={`w-full rounded-lg bg-[#0b1715] border px-4 py-3 text-[#deece9] placeholder-[#6f8381] focus:outline-none focus:ring-2 transition
-                ${errors.password
+              id="password"
+              type="password"
+              name="password"
+              autoComplete="current-password"
+              value={formData.password}
+              onChange={handleChange}
+              required
+              placeholder="Enter your password"
+              className={`w-full rounded-lg bg-[#0b1715] border px-4 py-3 text-[#deece9] placeholder-[#6f8381] focus:outline-none focus:ring-2 transition ${
+                errors.password
                   ? 'border-red-500/60 focus:border-red-500/60 focus:ring-red-500/15'
-                  : 'border-white/10 focus:border-[#b89bff]/40 focus:ring-[#b89bff]/15'}`}
+                  : 'border-white/10 focus:border-[#b89bff]/40 focus:ring-[#b89bff]/15'
+              }`}
             />
             {errors.password && (
               <p className="mt-1.5 text-xs text-red-400 flex items-center gap-1">
@@ -117,7 +163,8 @@ function Login() {
           </div>
 
           <button
-            type="submit" disabled={loading}
+            type="submit"
+            disabled={loading}
             className="w-full rounded-lg bg-gradient-to-r from-[#8c4dff] via-[#995bff] to-[#b487ff] hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-3 font-semibold text-white shadow-[0_14px_34px_rgba(140,77,255,0.28)] transition"
           >
             {loading ? 'Signing in…' : 'Sign In'}
@@ -126,10 +173,15 @@ function Login() {
 
         <p className="text-center text-sm text-[#97aaa8] mt-6">
           Don&apos;t have an account?{' '}
-          <Link to="/register" className="text-[#cdb7ff] hover:text-[#dcc8ff]">Create one</Link>
+          <Link to="/register" className="text-[#cdb7ff] hover:text-[#dcc8ff]">
+            Create one
+          </Link>
         </p>
+
         <p className="text-center text-sm text-[#869693] mt-4">
-          <Link to="/" className="hover:text-[#d8e4e1]">Back to landing page</Link>
+          <Link to="/" className="hover:text-[#d8e4e1]">
+            Back to landing page
+          </Link>
         </p>
       </div>
     </div>

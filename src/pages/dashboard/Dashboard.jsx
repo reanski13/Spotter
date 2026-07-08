@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarDays,
@@ -7,7 +8,6 @@ import {
   Dumbbell,
   Flame,
   LayoutGrid,
-  RefreshCw,
   Search,
   Settings,
   Sparkles,
@@ -15,6 +15,13 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import heroMark from '../../assets/hero.png';
+import { waitForCurrentUser } from '../../services/authService';
+import {
+  getDashboardProfile,
+  getProgressOverview,
+  getRecentWorkouts,
+  getUpcomingSchedules,
+} from '../../services/dashboardService';
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, active: true, to: '/dashboard' },
@@ -25,44 +32,185 @@ const sidebarItems = [
   { label: 'Profile', icon: UserCircle2, to: '/profile' },
 ];
 
-const progressRows = [
-  { label: 'Strength Training', value: '4/5 sessions', percent: 82, accent: 'bg-[#d8c4ff]' },
-  { label: 'Cardio Baseline', value: '120/150 min', percent: 73, accent: 'bg-[#b8a6ff]' },
-  { label: 'Mobility Drills', value: '2/3 sessions', percent: 68, accent: 'bg-[#ffb867]' },
-];
+function getInitials(fullName = '') {
+  const safeName = fullName.trim();
 
-const scheduleItems = [
-  { day: 'OCT 24', title: 'Push Day - Hypertrophy', time: 'Today, 06:00 PM', highlight: true },
-  { day: 'OCT 25', title: 'Active Recovery Walk', time: 'Tomorrow, 08:00 AM' },
-  { day: 'OCT 26', title: 'Pull Day - Strength', time: 'Friday, 07:00 AM' },
-];
+  if (!safeName) {
+    return 'SP';
+  }
 
-const activityItems = [
-  { icon: CheckCircle2, title: 'Leg Day - Power', subtitle: 'Completed yesterday + 72 mins', meta: '482 kcal', note: 'PERSONAL RECORD' },
-  { icon: RefreshCw, title: 'Apple Health Sync', subtitle: 'Updated 2 hours ago', meta: 'Successfully imported 8.2k steps' },
-];
+  const parts = safeName.split(/\s+/);
 
-const chartPoints = [
-  [0, 192],
-  [48, 188],
-  [96, 190],
-  [144, 166],
-  [192, 126],
-  [240, 136],
-  [288, 102],
-  [336, 78],
-  [384, 92],
-];
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
 
-const chartLine = chartPoints.map(([x, y]) => `${x},${y}`).join(' ');
-const chartArea = `${chartLine} 384,220 0,220`;
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
-const guestProfile = {
-  name: 'Guest Athlete',
-  modeLabel: 'Demo Mode',
-};
+function buildFallbackProfile(user) {
+  return {
+    full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Spotter User',
+    email: user.email || '',
+    fitness_goal: user.user_metadata?.fitness_goal || '',
+    experience_level: '',
+    weight_kg: null,
+  };
+}
+
+function formatScheduleDate(dateString) {
+  if (!dateString) {
+    return 'TBD';
+  }
+
+  const date = new Date(dateString);
+
+  return date
+    .toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+    })
+    .toUpperCase();
+}
+
+function formatReadableDate(dateString) {
+  if (!dateString) {
+    return 'No date set';
+  }
+
+  const date = new Date(dateString);
+
+  return date.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function buildChartPoints(progressRecords) {
+  const records = [...(progressRecords ?? [])]
+    .filter((record) => record.body_weight !== null && record.body_weight !== undefined)
+    .reverse();
+
+  if (records.length < 2) {
+    return [
+      [0, 150],
+      [384, 150],
+    ];
+  }
+
+  const weights = records.map((record) => Number(record.body_weight));
+  const minWeight = Math.min(...weights);
+  const maxWeight = Math.max(...weights);
+  const range = maxWeight - minWeight || 1;
+
+  return weights.map((weight, index) => {
+    const x = records.length === 1 ? 0 : (index / (records.length - 1)) * 384;
+    const y = 190 - ((weight - minWeight) / range) * 120;
+
+    return [x, y];
+  });
+}
 
 function Dashboard() {
+  const navigate = useNavigate();
+
+  const [profile, setProfile] = useState(null);
+  const [recentWorkouts, setRecentWorkouts] = useState([]);
+  const [upcomingSchedules, setUpcomingSchedules] = useState([]);
+  const [progressOverview, setProgressOverview] = useState({
+    latest: null,
+    previous: null,
+    records: [],
+    totalRecords: 0,
+  });
+  const [pageLoading, setPageLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadDashboard() {
+      setPageLoading(true);
+      setErrorMessage('');
+
+      try {
+        const user = await waitForCurrentUser();
+
+        if (!user) {
+          if (isMounted) {
+            navigate('/login', { replace: true });
+          }
+          return;
+        }
+
+        const [profileData, workoutsData, schedulesData, progressData] = await Promise.all([
+          getDashboardProfile(user.id),
+          getRecentWorkouts(user.id),
+          getUpcomingSchedules(user.id),
+          getProgressOverview(user.id),
+        ]);
+
+        if (!isMounted) {
+          return;
+        }
+
+        setProfile(profileData || buildFallbackProfile(user));
+        setRecentWorkouts(workoutsData);
+        setUpcomingSchedules(schedulesData);
+        setProgressOverview(progressData);
+      } catch (error) {
+        if (isMounted) {
+          setErrorMessage(error.message || 'Failed to load dashboard.');
+        }
+      } finally {
+        if (isMounted) {
+          setPageLoading(false);
+        }
+      }
+    }
+
+    loadDashboard();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [navigate]);
+
+  const displayName = profile?.full_name || 'Spotter User';
+  const initials = getInitials(displayName);
+
+  const chartPoints = useMemo(
+    () => buildChartPoints(progressOverview.records),
+    [progressOverview.records]
+  );
+
+  const chartLine = chartPoints.map(([x, y]) => `${x},${y}`).join(' ');
+  const chartArea = `${chartLine} 384,220 0,220`;
+
+  const currentWeight =
+    progressOverview?.latest?.body_weight || profile?.weight_kg
+      ? `${Number(progressOverview?.latest?.body_weight || profile?.weight_kg).toFixed(1)} kg`
+      : 'No record yet';
+
+  const latestBmi = progressOverview?.latest?.bmi_value
+    ? Number(progressOverview.latest.bmi_value).toFixed(1)
+    : 'No BMI record';
+
+  const workoutCount = recentWorkouts.length;
+  const scheduleCount = upcomingSchedules.length;
+  const goalLabel = profile?.fitness_goal || 'Not Set';
+
+  if (pageLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#021312] text-[#e2eceb]">
+        <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-6 py-4 text-sm text-[#dce9e7]">
+          Loading dashboard...
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-h-screen overflow-hidden bg-[#021312] text-[#e2eceb]">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(115,59,255,0.16),_transparent_36%),radial-gradient(circle_at_82%_10%,_rgba(68,255,207,0.08),_transparent_26%),linear-gradient(180deg,#021312_0%,#041815_50%,#021312_100%)]" />
@@ -90,7 +238,11 @@ function Dashboard() {
               <Link
                 key={label}
                 to={to}
-                className={`flex items-center gap-3 rounded-none border-r-2 px-4 py-3 text-[0.95rem] font-medium transition ${active ? 'border-r-[#c9b0ff] bg-white/[0.05] text-[#dcc8ff] shadow-[inset_0_0_0_1px_rgba(201,176,255,0.12)]' : 'border-r-transparent text-[#b0bfbd] hover:bg-white/[0.03] hover:text-white'}`}
+                className={`flex items-center gap-3 rounded-none border-r-2 px-4 py-3 text-[0.95rem] font-medium transition ${
+                  active
+                    ? 'border-r-[#c9b0ff] bg-white/[0.05] text-[#dcc8ff] shadow-[inset_0_0_0_1px_rgba(201,176,255,0.12)]'
+                    : 'border-r-transparent text-[#b0bfbd] hover:bg-white/[0.03] hover:text-white'
+                }`}
               >
                 <Icon size={16} className={active ? 'text-[#ceb0ff]' : 'text-[#97a7a5]'} />
                 <span>{label}</span>
@@ -123,17 +275,28 @@ function Dashboard() {
               <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06] xl:hidden" aria-label="Search">
                 <Search size={16} />
               </button>
+
               <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Notifications">
                 <Bell size={16} />
               </button>
-              <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Settings">
+
+              <Link
+                to="/profile"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]"
+                aria-label="Profile settings"
+              >
                 <Settings size={16} />
-              </button>
-              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#0d221f]">
+              </Link>
+
+              <Link
+                to="/profile"
+                className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#0d221f]"
+                aria-label="Open profile"
+              >
                 <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#d8c7ff] to-[#8f5dff] text-[0.65rem] font-semibold text-white">
-                  GA
+                  {initials}
                 </div>
-              </div>
+              </Link>
             </div>
           </header>
 
@@ -142,14 +305,32 @@ function Dashboard() {
               <section className="mb-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#6e58ff]/30 bg-[#14162a]/80 px-4 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-[#d8d2ff] shadow-[0_0_20px_rgba(126,92,255,0.18)] backdrop-blur">
                   <span className="h-2 w-2 rounded-full bg-[#d8d2ff] shadow-[0_0_10px_rgba(216,210,255,0.8)]" />
-                  Demo Mode
+                  Dashboard
                 </div>
-                <h2 className="mt-4 text-[clamp(1.8rem,2vw,2.35rem)] font-semibold tracking-[-0.05em] text-[#dce9e7]">
-                  Good morning, {guestProfile.name}
-                </h2>
-                <p className="mt-2 max-w-[820px] text-[0.95rem] leading-7 text-[#97aaa8]">
-                  {guestProfile.modeLabel} is active because authentication is not connected yet. The dashboard is using placeholder user data until the backend is wired in.
-                </p>
+
+                {errorMessage && (
+                  <div className="mt-4 rounded-[14px] border border-red-400/25 bg-red-500/10 px-4 py-3 text-[0.86rem] text-red-200">
+                    {errorMessage}
+                  </div>
+                )}
+
+                <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <h2 className="text-[clamp(1.8rem,2vw,2.35rem)] font-semibold tracking-[-0.05em] text-[#dce9e7]">
+                      Good morning, {displayName}
+                    </h2>
+                    <p className="mt-2 max-w-[820px] text-[0.95rem] leading-7 text-[#97aaa8]">
+                      Here is your current training overview, upcoming schedule, and recent activity.
+                    </p>
+                  </div>
+
+                  <Link
+                    to="/profile"
+                    className="inline-flex h-10 items-center justify-center rounded-full border border-white/8 bg-white/[0.04] px-5 text-[0.88rem] font-medium text-[#deece9] transition hover:border-[#c29aff]/30 hover:bg-white/[0.07]"
+                  >
+                    View Profile
+                  </Link>
+                </div>
               </section>
 
               <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(240px,0.42fr)] 2xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.38fr)]">
@@ -161,13 +342,13 @@ function Dashboard() {
                       AI Insight
                     </div>
                     <h3 className="mt-4 max-w-[16ch] text-[clamp(2rem,2.3vw,3rem)] font-semibold leading-[1.02] tracking-[-0.05em] text-[#dce9e7]">
-                      "Your recovery is optimal. Ready to push for a new Bench Press PR?"
+                      "Your profile is ready. Keep your training data updated for better AI recommendations."
                     </h3>
                     <p className="mt-5 flex items-center gap-2 text-[0.82rem] text-[#9caead]">
                       <span className="flex h-7 w-7 items-center justify-center rounded-full border border-white/8 bg-[#121b1a] text-[#cdb7ff]">
                         <Sparkles size={14} />
                       </span>
-                      AI is analyzing your sleep and load data...
+                      AI is using your fitness profile to personalize recommendations.
                     </p>
                     <div className="mt-6 flex flex-wrap gap-3">
                       <Link
@@ -189,8 +370,10 @@ function Dashboard() {
                     <div className="flex items-start justify-between">
                       <div>
                         <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Workouts</p>
-                        <p className="mt-2 text-[2rem] font-semibold leading-none text-[#dce9e7]">24</p>
-                        <p className="mt-1 text-[0.72rem] text-[#aab9b7]">+12% from last month</p>
+                        <p className="mt-2 text-[2rem] font-semibold leading-none text-[#dce9e7]">
+                          {workoutCount}
+                        </p>
+                        <p className="mt-1 text-[0.72rem] text-[#aab9b7]">Recent saved records</p>
                       </div>
                       <Dumbbell size={15} className="text-[#cdb7ff]" />
                     </div>
@@ -199,9 +382,11 @@ function Dashboard() {
                   <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121815_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(255,183,103,0.05)]">
                     <div className="flex items-start justify-between">
                       <div>
-                        <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Streak</p>
-                        <p className="mt-2 text-[2rem] font-semibold leading-none text-[#dce9e7]">14 Days</p>
-                        <p className="mt-1 text-[0.72rem] text-[#aab9b7]">Personal best is 21</p>
+                        <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Goal</p>
+                        <p className="mt-2 text-[1.35rem] font-semibold leading-tight text-[#dce9e7]">
+                          {goalLabel}
+                        </p>
+                        <p className="mt-1 text-[0.72rem] text-[#aab9b7]">Profile-based tracking</p>
                       </div>
                       <Flame size={15} className="text-[#f3b257]" />
                     </div>
@@ -214,7 +399,7 @@ function Dashboard() {
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Weight Trend</h3>
-                      <p className="mt-1 text-[0.78rem] text-[#96a8a6]">Last 30 days active monitoring</p>
+                      <p className="mt-1 text-[0.78rem] text-[#96a8a6]">Progress monitoring</p>
                     </div>
                     <button className="inline-flex items-center gap-2 rounded-lg bg-white/[0.04] px-3 py-2 text-[0.78rem] text-[#d5e1df]">
                       Monthly <ChevronDown size={13} className="text-[#9ba9a7]" />
@@ -223,7 +408,7 @@ function Dashboard() {
 
                   <div className="mt-4 flex justify-end">
                     <span className="rounded-md border border-[#cbb7ff]/20 bg-[#1a1628] px-2.5 py-1 text-[0.68rem] text-[#bda6ff]">
-                      Current: 182.4 lbs
+                      Current: {currentWeight}
                     </span>
                   </div>
 
@@ -254,22 +439,20 @@ function Dashboard() {
                 </article>
 
                 <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(255,255,255,0.03)]">
-                  <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Weekly Progress</h3>
-                  <p className="mt-1 text-[0.78rem] text-[#96a8a6]">Strength Training</p>
+                  <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Progress Overview</h3>
+                  <p className="mt-1 text-[0.78rem] text-[#96a8a6]">{goalLabel}</p>
 
-                  <div className="mt-5 space-y-5">
-                    {progressRows.map((row) => (
-                      <div key={row.label}>
-                        <div className="flex items-center justify-between gap-4 text-[0.8rem]">
-                          <span className="text-[#aebdbb]">{row.label}</span>
-                          <span className={row.label === 'Mobility Drills' ? 'text-[#f7b85b]' : 'text-[#cdb7ff]'}>{row.value}</span>
-                        </div>
-                        <div className="mt-2 h-2 rounded-full bg-white/[0.06]">
-                          <div className={`h-full rounded-full ${row.accent}`} style={{ width: `${row.percent}%` }} />
-                        </div>
-                      </div>
-                    ))}
+                  <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                    <MiniStat label="Current Weight" value={currentWeight} />
+                    <MiniStat label="Latest BMI" value={latestBmi} />
+                    <MiniStat label="Records" value={progressOverview.totalRecords} />
                   </div>
+
+                  {progressOverview.totalRecords === 0 && (
+                    <p className="mt-5 rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
+                      No progress records yet. Add your first record on the Progress page.
+                    </p>
+                  )}
                 </article>
               </section>
 
@@ -277,19 +460,29 @@ function Dashboard() {
                 <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(181,140,255,0.04)]">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Schedule</h3>
-                    <button className="text-[#aebdbb]">...</button>
+                    <Link to="/schedule" className="text-[0.8rem] text-[#cdb7ff]">View All</Link>
                   </div>
 
                   <div className="mt-4 space-y-4">
-                    {scheduleItems.map((item) => (
-                      <div key={item.title} className="flex gap-3">
+                    {scheduleCount === 0 && (
+                      <p className="rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
+                        No upcoming workouts scheduled yet.
+                      </p>
+                    )}
+
+                    {upcomingSchedules.map((schedule, index) => (
+                      <div key={schedule.schedule_id} className="flex gap-3">
                         <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-[8px] border border-white/8 bg-[#0f1716] text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-[#8f9f9d]">
-                          <span>{item.day.split(' ')[0]}</span>
-                          <span>{item.day.split(' ')[1]}</span>
+                          <span>{formatScheduleDate(schedule.scheduled_date).split(' ')[0]}</span>
+                          <span>{formatScheduleDate(schedule.scheduled_date).split(' ')[1] || ''}</span>
                         </div>
                         <div className="min-w-0">
-                          <p className={`text-[0.9rem] font-medium ${item.highlight ? 'text-[#edf3f2]' : 'text-[#a8b8b6]'}`}>{item.title}</p>
-                          <p className="mt-1 text-[0.72rem] text-[#869693]">{item.time}</p>
+                          <p className={`text-[0.9rem] font-medium ${index === 0 ? 'text-[#edf3f2]' : 'text-[#a8b8b6]'}`}>
+                            {schedule.workout_title}
+                          </p>
+                          <p className="mt-1 text-[0.72rem] text-[#869693]">
+                            {formatReadableDate(schedule.scheduled_date)}
+                          </p>
                         </div>
                       </div>
                     ))}
@@ -303,28 +496,36 @@ function Dashboard() {
                   </div>
 
                   <div className="mt-5 space-y-6">
-                    {activityItems.map((item) => {
-                      const Icon = item.icon;
+                    {recentWorkouts.length === 0 && (
+                      <p className="rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
+                        No recent workout records yet.
+                      </p>
+                    )}
 
-                      return (
-                        <div key={item.title} className="flex items-start justify-between gap-4">
-                          <div className="flex min-w-0 items-start gap-3">
-                            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/8 bg-[#171f22] text-[#cdb7ff]">
-                              <Icon size={15} />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-[0.92rem] font-medium text-[#dce9e7]">{item.title}</p>
-                              <p className="mt-1 text-[0.75rem] text-[#869693]">{item.subtitle}</p>
-                            </div>
-                          </div>
-
-                          <div className="text-right">
-                            <p className="text-[0.8rem] font-semibold text-[#dbe9e6]">{item.meta}</p>
-                            {item.note ? <p className="mt-1 text-[0.55rem] font-semibold uppercase tracking-[0.2em] text-[#f3bb56]">{item.note}</p> : null}
+                    {recentWorkouts.map((workout) => (
+                      <div key={workout.workout_id} className="flex items-start justify-between gap-4">
+                        <div className="flex min-w-0 items-start gap-3">
+                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/8 bg-[#171f22] text-[#cdb7ff]">
+                            <CheckCircle2 size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[0.92rem] font-medium text-[#dce9e7]">{workout.workout_title}</p>
+                            <p className="mt-1 text-[0.75rem] text-[#869693]">
+                              {workout.workout_date ? `Completed on ${formatReadableDate(workout.workout_date)}` : 'Workout record'}
+                            </p>
                           </div>
                         </div>
-                      );
-                    })}
+
+                        <div className="text-right">
+                          <p className="text-[0.8rem] font-semibold text-[#dbe9e6]">Logged</p>
+                          {workout.notes ? (
+                            <p className="mt-1 text-[0.55rem] font-semibold uppercase tracking-[0.2em] text-[#f3bb56]">
+                              HAS NOTES
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </article>
               </section>
@@ -332,6 +533,15 @@ function Dashboard() {
           </main>
         </div>
       </div>
+    </div>
+  );
+}
+
+function MiniStat({ label, value }) {
+  return (
+    <div className="rounded-[14px] border border-white/7 bg-[#0f1615] px-4 py-3">
+      <p className="text-[0.62rem] font-semibold uppercase tracking-[0.22em] text-[#8f9f9d]">{label}</p>
+      <p className="mt-2 text-[1rem] font-semibold text-[#e8f1ef]">{value}</p>
     </div>
   );
 }
