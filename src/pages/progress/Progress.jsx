@@ -3,8 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Award,
+  Ban,
   Bell,
   CalendarDays,
+  CheckCircle2,
   Dumbbell,
   Flag,
   Gem,
@@ -17,6 +19,7 @@ import {
   Trash2,
   TrendingUp,
   Trophy,
+  Target,
   UserCircle2,
   X,
 } from 'lucide-react';
@@ -35,6 +38,22 @@ import {
   updateProgressRecord,
 } from '../../services/progressService';
 import { getExerciseLibrary } from '../../services/exerciseService';
+import {
+  getUserAchievements,
+  markAchievementAsRead,
+} from '../../services/achievementService';
+import {
+  evaluatePersonalRecordRewards,
+  evaluateProgressRewards,
+} from '../../services/rewardService';
+import { getUserWorkouts } from '../../services/workoutService';
+import {
+  createGoal,
+  deleteGoal,
+  getUserGoals,
+  updateGoal,
+  updateGoalStatus,
+} from '../../services/goalService';
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, to: '/dashboard' },
@@ -65,6 +84,21 @@ const personalRecordTypes = [
   'Max Reps',
   'Best Time',
   'Longest Duration',
+];
+
+const emptyGoalForm = {
+  goal_type: 'target_weight',
+  goal_direction: 'decrease',
+  target_value: '',
+  target_unit: 'kg',
+  target_date: '',
+};
+
+const goalTypeOptions = [
+  { value: 'target_weight', label: 'Target Weight' },
+  { value: 'target_bmi', label: 'Target BMI' },
+  { value: 'workout_count', label: 'Workout Count' },
+  { value: 'workout_streak', label: 'Workout Streak' },
 ];
 
 function getLocalIsoDate(date = new Date()) {
@@ -266,6 +300,137 @@ function getExerciseName(record) {
   return record.exercise?.exercise_name ?? 'Unknown Exercise';
 }
 
+function getGoalTypeLabel(goalType) {
+  return goalTypeOptions.find((option) => option.value === goalType)?.label ?? 'Fitness Goal';
+}
+
+function getGoalDefaults(goalType, currentValue = null) {
+  if (goalType === 'target_weight') {
+    return {
+      goal_direction: 'decrease',
+      target_unit: 'kg',
+      starting_value: currentValue,
+    };
+  }
+
+  if (goalType === 'target_bmi') {
+    return {
+      goal_direction: 'reach',
+      target_unit: 'BMI',
+      starting_value: currentValue,
+    };
+  }
+
+  if (goalType === 'workout_count') {
+    return {
+      goal_direction: 'increase',
+      target_unit: 'workouts',
+      starting_value: currentValue ?? 0,
+    };
+  }
+
+  return {
+    goal_direction: 'increase',
+    target_unit: 'days',
+    starting_value: currentValue ?? 0,
+  };
+}
+
+function buildGoalForm(goal) {
+  return {
+    goal_type: goal.goal_type ?? 'target_weight',
+    goal_direction: goal.goal_direction ?? 'decrease',
+    target_value: goal.target_value ? String(goal.target_value) : '',
+    target_unit: goal.target_unit ?? 'kg',
+    target_date: goal.target_date ?? '',
+  };
+}
+
+function calculateWorkoutStreak(workouts) {
+  const uniqueDates = [...new Set(
+    workouts
+      .map((workout) => workout.workout_date)
+      .filter(Boolean)
+  )].sort((a, b) => b.localeCompare(a));
+
+  if (uniqueDates.length === 0) {
+    return 0;
+  }
+
+  const today = parseIsoDate(getLocalIsoDate());
+  const latestDate = parseIsoDate(uniqueDates[0]);
+  const dayDifference = Math.floor((today - latestDate) / 86400000);
+
+  if (dayDifference > 1) {
+    return 0;
+  }
+
+  let streak = 1;
+
+  for (let index = 1; index < uniqueDates.length; index += 1) {
+    const previous = parseIsoDate(uniqueDates[index - 1]);
+    const current = parseIsoDate(uniqueDates[index]);
+    const difference = Math.round((previous - current) / 86400000);
+
+    if (difference === 1) {
+      streak += 1;
+    } else {
+      break;
+    }
+  }
+
+  return streak;
+}
+
+function getGoalCurrentValue(goal, latestRecord, profile, workoutCount, workoutStreak) {
+  if (goal.goal_type === 'target_weight') {
+    return latestRecord?.body_weight ?? profile?.weight_kg ?? null;
+  }
+
+  if (goal.goal_type === 'target_bmi') {
+    return latestRecord?.bmi_value ?? null;
+  }
+
+  if (goal.goal_type === 'workout_count') {
+    return workoutCount;
+  }
+
+  if (goal.goal_type === 'workout_streak') {
+    return workoutStreak;
+  }
+
+  return null;
+}
+
+function calculateGoalProgress(goal, currentValue) {
+  const target = Number(goal.target_value);
+  const current = Number(currentValue);
+  const start = Number(goal.starting_value);
+
+  if (!Number.isFinite(target) || !Number.isFinite(current)) {
+    return 0;
+  }
+
+  if (goal.status === 'achieved') {
+    return 100;
+  }
+
+  if (
+    Number.isFinite(start) &&
+    start > 0 &&
+    target !== start &&
+    ['target_weight', 'target_bmi'].includes(goal.goal_type)
+  ) {
+    const raw = goal.goal_direction === 'decrease'
+      ? ((start - current) / (start - target)) * 100
+      : ((current - start) / (target - start)) * 100;
+
+    return Math.min(100, Math.max(0, Math.round(raw)));
+  }
+
+  return Math.min(100, Math.max(0, Math.round((current / target) * 100)));
+}
+
 function Progress() {
   const navigate = useNavigate();
 
@@ -275,6 +440,10 @@ function Progress() {
   const [records, setRecords] = useState([]);
   const [exercises, setExercises] = useState([]);
   const [personalRecords, setPersonalRecords] = useState([]);
+  const [workouts, setWorkouts] = useState([]);
+  const [goals, setGoals] = useState([]);
+  const [achievements, setAchievements] = useState([]);
+  const [achievementModal, setAchievementModal] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [pageLoading, setPageLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -290,6 +459,12 @@ function Progress() {
   const [selectedPersonalRecord, setSelectedPersonalRecord] = useState(null);
   const [personalRecordToDelete, setPersonalRecordToDelete] = useState(null);
   const [personalRecordForm, setPersonalRecordForm] = useState(emptyPersonalRecordForm);
+
+  const [showGoalModal, setShowGoalModal] = useState(false);
+  const [goalMode, setGoalMode] = useState('create');
+  const [selectedGoal, setSelectedGoal] = useState(null);
+  const [goalAction, setGoalAction] = useState(null);
+  const [goalForm, setGoalForm] = useState(emptyGoalForm);
 
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -308,17 +483,31 @@ function Progress() {
 
       setUser(currentUser);
 
-      const [profileData, progressData, personalRecordData, exerciseData] = await Promise.all([
+      const [
+        profileData,
+        progressData,
+        personalRecordData,
+        exerciseData,
+        workoutData,
+        goalData,
+        achievementData,
+      ] = await Promise.all([
         getProgressProfile(currentUser.id),
         getUserProgressRecords(currentUser.id),
         getUserPersonalRecords(currentUser.id),
         getExerciseLibrary(),
+        getUserWorkouts(currentUser.id),
+        getUserGoals(currentUser.id),
+        getUserAchievements(currentUser.id),
       ]);
 
       setProfile(profileData);
       setRecords(sortRecords(progressData));
       setPersonalRecords(sortPersonalRecords(personalRecordData));
       setExercises(exerciseData);
+      setWorkouts(workoutData ?? []);
+      setGoals(goalData ?? []);
+      setAchievements(achievementData ?? []);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load progress records.');
     } finally {
@@ -379,6 +568,12 @@ function Progress() {
 
   const bmiPreview = calculateBmi(formData.body_weight, profile?.height_cm);
   const canSaveProgress = Boolean(profile?.height_cm);
+
+  const workoutCount = workouts.length;
+  const workoutStreak = calculateWorkoutStreak(workouts);
+  const activeGoals = goals.filter((goal) => goal.status === 'active');
+  const completedGoals = goals.filter((goal) => goal.status === 'achieved');
+  const unreadAchievementCount = achievements.filter((achievement) => !achievement.is_read).length;
 
   function clearMessagesSoon() {
     setTimeout(() => {
@@ -443,6 +638,196 @@ function Progress() {
     setPersonalRecordForm(emptyPersonalRecordForm);
   }
 
+  function getCurrentValueForGoalType(goalType) {
+    if (goalType === 'target_weight') {
+      return latestRecord?.body_weight ?? profile?.weight_kg ?? null;
+    }
+
+    if (goalType === 'target_bmi') {
+      return latestRecord?.bmi_value ?? null;
+    }
+
+    if (goalType === 'workout_count') {
+      return workoutCount;
+    }
+
+    return workoutStreak;
+  }
+
+  function openCreateGoalModal() {
+    const defaults = getGoalDefaults('target_weight', getCurrentValueForGoalType('target_weight'));
+
+    setGoalMode('create');
+    setSelectedGoal(null);
+    setGoalForm({
+      ...emptyGoalForm,
+      ...defaults,
+    });
+    setShowGoalModal(true);
+  }
+
+  function openEditGoalModal(goal) {
+    setGoalMode('edit');
+    setSelectedGoal(goal);
+    setGoalForm(buildGoalForm(goal));
+    setShowGoalModal(true);
+  }
+
+  function closeGoalModal() {
+    if (saving) {
+      return;
+    }
+
+    setShowGoalModal(false);
+    setGoalMode('create');
+    setSelectedGoal(null);
+    setGoalForm(emptyGoalForm);
+  }
+
+  function handleGoalTypeChange(goalType) {
+    const defaults = getGoalDefaults(goalType, getCurrentValueForGoalType(goalType));
+
+    setGoalForm((current) => ({
+      ...current,
+      goal_type: goalType,
+      goal_direction: defaults.goal_direction,
+      target_unit: defaults.target_unit,
+    }));
+  }
+
+  async function handleSaveGoal(event) {
+    event.preventDefault();
+
+    try {
+      setSaving(true);
+      setSuccessMessage('');
+      setErrorMessage('');
+
+      if (!user?.id) {
+        throw new Error('You must be logged in to save a fitness goal.');
+      }
+
+      const currentValue = getCurrentValueForGoalType(goalForm.goal_type);
+      const defaults = getGoalDefaults(goalForm.goal_type, currentValue);
+      const payload = {
+        user_id: user.id,
+        goal_type: goalForm.goal_type,
+        goal_direction: goalForm.goal_direction,
+        target_value: goalForm.target_value,
+        target_unit: goalForm.target_unit,
+        starting_value:
+          goalMode === 'edit' && selectedGoal
+            ? selectedGoal.starting_value
+            : defaults.starting_value,
+        target_date: goalForm.target_date,
+        status: selectedGoal?.status ?? 'active',
+      };
+
+      if (goalMode === 'edit' && selectedGoal) {
+        const updatedGoal = await updateGoal(selectedGoal.goal_id, payload);
+        setGoals((current) =>
+          current.map((goal) => goal.goal_id === updatedGoal.goal_id ? updatedGoal : goal)
+        );
+        setSuccessMessage('Fitness goal updated successfully.');
+      } else {
+        const newGoal = await createGoal(payload);
+        setGoals((current) => [newGoal, ...current]);
+        setSuccessMessage('Fitness goal created successfully.');
+      }
+
+      setShowGoalModal(false);
+      setGoalMode('create');
+      setSelectedGoal(null);
+      setGoalForm(emptyGoalForm);
+      clearMessagesSoon();
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to save fitness goal.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleGoalAction() {
+    if (!goalAction?.goal || !user?.id) {
+      return;
+    }
+
+    try {
+      setSaving(true);
+      setSuccessMessage('');
+      setErrorMessage('');
+
+      if (goalAction.type === 'cancel') {
+        const updatedGoal = await updateGoalStatus(goalAction.goal.goal_id, user.id, 'cancelled');
+        setGoals((current) =>
+          current.map((goal) => goal.goal_id === updatedGoal.goal_id ? updatedGoal : goal)
+        );
+        setSuccessMessage('Fitness goal cancelled successfully.');
+      }
+
+      if (goalAction.type === 'delete') {
+        await deleteGoal(goalAction.goal.goal_id, user.id);
+        setGoals((current) => current.filter((goal) => goal.goal_id !== goalAction.goal.goal_id));
+        setSuccessMessage('Fitness goal deleted successfully.');
+      }
+
+      setGoalAction(null);
+      clearMessagesSoon();
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to update fitness goal.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function applyRewardResult(result) {
+    if (!result) {
+      return;
+    }
+
+    if (result.achievedGoals?.length) {
+      setGoals((current) =>
+        current.map((goal) => {
+          const updated = result.achievedGoals.find((item) => item.goal_id === goal.goal_id);
+          return updated ?? goal;
+        })
+      );
+    }
+
+    if (result.earnedAchievements?.length) {
+      setAchievements((current) => [
+        ...result.earnedAchievements,
+        ...current.filter(
+          (achievement) =>
+            !result.earnedAchievements.some(
+              (earned) => earned.achievement_id === achievement.achievement_id
+            )
+        ),
+      ]);
+      setAchievementModal(result.earnedAchievements[0]);
+    }
+  }
+
+  async function closeAchievementModal() {
+    const achievement = achievementModal;
+    setAchievementModal(null);
+
+    if (!achievement || achievement.is_read || !user?.id) {
+      return;
+    }
+
+    try {
+      const updated = await markAchievementAsRead(achievement.achievement_id, user.id);
+      setAchievements((current) =>
+        current.map((item) =>
+          item.achievement_id === updated.achievement_id ? updated : item
+        )
+      );
+    } catch (error) {
+      console.error('Failed to mark achievement as read:', error.message);
+    }
+  }
+
   async function handleSaveProgress(event) {
     event.preventDefault();
 
@@ -463,24 +848,37 @@ function Progress() {
         notes: formData.notes,
       };
 
+      let savedRecord;
+      let previousProgressRecords;
+
       if (formMode === 'edit' && selectedRecord) {
-        const updatedRecord = await updateProgressRecord(selectedRecord.progress_id, payload);
+        savedRecord = await updateProgressRecord(selectedRecord.progress_id, payload);
+        previousProgressRecords = records.filter(
+          (record) => record.progress_id !== selectedRecord.progress_id
+        );
 
         setRecords((current) =>
           sortRecords(
             current.map((record) =>
-              record.progress_id === updatedRecord.progress_id ? updatedRecord : record
+              record.progress_id === savedRecord.progress_id ? savedRecord : record
             )
           )
         );
 
         setSuccessMessage('Progress record updated successfully.');
       } else {
-        const newRecord = await createProgressRecord(payload);
-
-        setRecords((current) => sortRecords([...current, newRecord]));
+        previousProgressRecords = [...records];
+        savedRecord = await createProgressRecord(payload);
+        setRecords((current) => sortRecords([...current, savedRecord]));
         setSuccessMessage('Progress record saved successfully.');
       }
+
+      const rewardResult = await evaluateProgressRewards({
+        userId: user.id,
+        progressRecord: savedRecord,
+        previousProgressRecords,
+      });
+      applyRewardResult(rewardResult);
 
       setShowFormModal(false);
       setSelectedRecord(null);
@@ -537,24 +935,37 @@ function Progress() {
         user_id: user.id,
       };
 
+      let savedRecord;
+      let previousPersonalRecords;
+
       if (personalRecordMode === 'edit' && selectedPersonalRecord) {
-        const updatedRecord = await updatePersonalRecord(selectedPersonalRecord.record_id, payload);
+        previousPersonalRecords = personalRecords.filter(
+          (record) => record.record_id !== selectedPersonalRecord.record_id
+        );
+        savedRecord = await updatePersonalRecord(selectedPersonalRecord.record_id, payload);
 
         setPersonalRecords((current) =>
           sortPersonalRecords(
             current.map((record) =>
-              record.record_id === updatedRecord.record_id ? updatedRecord : record
+              record.record_id === savedRecord.record_id ? savedRecord : record
             )
           )
         );
 
         setSuccessMessage('Personal record updated successfully.');
       } else {
-        const newRecord = await createPersonalRecord(payload);
-
-        setPersonalRecords((current) => sortPersonalRecords([...current, newRecord]));
+        previousPersonalRecords = [...personalRecords];
+        savedRecord = await createPersonalRecord(payload);
+        setPersonalRecords((current) => sortPersonalRecords([...current, savedRecord]));
         setSuccessMessage('Personal record saved successfully.');
       }
+
+      const rewardResult = await evaluatePersonalRecordRewards({
+        userId: user.id,
+        personalRecord: savedRecord,
+        previousPersonalRecords,
+      });
+      applyRewardResult(rewardResult);
 
       setShowPersonalRecordModal(false);
       setSelectedPersonalRecord(null);
@@ -667,8 +1078,23 @@ function Progress() {
             </div>
 
             <div className="ml-auto flex items-center gap-3">
-              <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Notifications">
+              <button
+                type="button"
+                onClick={() => {
+                  const latestUnread = achievements.find((achievement) => !achievement.is_read);
+                  if (latestUnread) {
+                    setAchievementModal(latestUnread);
+                  }
+                }}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]"
+                aria-label="Achievements"
+              >
                 <Bell size={16} />
+                {unreadAchievementCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#9b58ff] px-1 text-[0.58rem] font-bold text-white">
+                    {unreadAchievementCount > 9 ? '9+' : unreadAchievementCount}
+                  </span>
+                )}
               </button>
               <Link
                 to="/profile"
@@ -698,6 +1124,13 @@ function Progress() {
                 </div>
 
                 <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={openCreateGoalModal}
+                    className="inline-flex h-11 items-center gap-2 rounded-full border border-[#44ffcf]/20 bg-[#0f2620] px-4 text-[0.9rem] font-medium text-[#7fe9d8] transition hover:bg-[#123228]"
+                  >
+                    <Target size={16} /> Add Goal
+                  </button>
                   <button
                     type="button"
                     onClick={openCreatePersonalRecordModal}
@@ -742,6 +1175,77 @@ function Progress() {
                 <SummaryCard label="Current BMI" value={currentBmi} meta={latestBmiLabel} icon={Gem} />
                 <SummaryCard label="Progress Records" value={records.length} meta="Body entries" icon={Flag} />
                 <SummaryCard label="Personal Records" value={personalRecords.length} meta="Exercise PRs" icon={Trophy} />
+              </section>
+
+              <section className="mt-4 rounded-[18px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015)]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Fitness Goals</h3>
+                    <p className="mt-1 text-[0.78rem] text-[#96a8a6]">
+                      Set weight, BMI, workout count, and workout streak targets.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCreateGoalModal}
+                    className="inline-flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-[#8f4aff] to-[#bf86ff] px-4 text-[0.82rem] font-semibold text-white"
+                  >
+                    <Plus size={14} /> Add Goal
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {activeGoals.map((goal) => {
+                    const currentValue = getGoalCurrentValue(
+                      goal,
+                      latestRecord,
+                      profile,
+                      workoutCount,
+                      workoutStreak
+                    );
+                    const progress = calculateGoalProgress(goal, currentValue);
+
+                    return (
+                      <GoalCard
+                        key={goal.goal_id}
+                        goal={goal}
+                        currentValue={currentValue}
+                        progress={progress}
+                        onEdit={openEditGoalModal}
+                        onCancel={(selected) => setGoalAction({ type: 'cancel', goal: selected })}
+                        onDelete={(selected) => setGoalAction({ type: 'delete', goal: selected })}
+                      />
+                    );
+                  })}
+
+                  {activeGoals.length === 0 && (
+                    <div className="col-span-full rounded-[14px] border border-white/6 bg-white/[0.03] px-4 py-10 text-center">
+                      <p className="text-[0.95rem] font-medium text-[#dbe8e6]">No active fitness goals</p>
+                      <p className="mt-2 text-[0.82rem] text-[#8ea09d]">
+                        Create a goal to begin tracking a target.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {completedGoals.length > 0 && (
+                  <div className="mt-5 border-t border-white/6 pt-4">
+                    <h4 className="text-[0.86rem] font-medium text-[#dbe8e6]">Completed Goals</h4>
+                    <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+                      {completedGoals.map((goal) => (
+                        <div key={goal.goal_id} className="rounded-[12px] border border-[#44ffcf]/15 bg-[#0f2620] p-3">
+                          <div className="flex items-center gap-2 text-[#7fe9d8]">
+                            <CheckCircle2 size={15} />
+                            <span className="text-[0.82rem] font-medium">{getGoalTypeLabel(goal.goal_type)}</span>
+                          </div>
+                          <p className="mt-2 text-[0.78rem] text-[#9caead]">
+                            Target: {Number(goal.target_value).toFixed(1)} {goal.target_unit}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
 
               <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -828,6 +1332,60 @@ function Progress() {
                       <p className="text-[0.95rem] font-medium text-[#dbe8e6]">No personal records yet</p>
                       <p className="mt-2 text-[0.82rem] text-[#8ea09d]">
                         Add your first exercise personal record to track strength or performance progress.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section className="mt-4 rounded-[18px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015)]">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Achievements</h3>
+                    <p className="mt-1 text-[0.78rem] text-[#96a8a6]">
+                      Rewards earned from goals and personal milestones.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-[#cdb0ff]/20 bg-[#1a1530] px-3 py-1 text-[0.68rem] font-semibold text-[#d8d2ff]">
+                    {achievements.length} earned
+                  </span>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {achievements.slice(0, 4).map((achievement) => (
+                    <button
+                      key={achievement.achievement_id}
+                      type="button"
+                      onClick={() => setAchievementModal(achievement)}
+                      className="rounded-[14px] border border-white/7 bg-[#0f1615]/90 p-4 text-left transition hover:border-[#cdb0ff]/25 hover:bg-white/[0.04]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#8f4aff] to-[#bf86ff] text-white">
+                          <Trophy size={17} />
+                        </span>
+                        {!achievement.is_read && (
+                          <span className="rounded-full bg-[#44ffcf]/15 px-2 py-1 text-[0.58rem] font-semibold uppercase tracking-[0.16em] text-[#7fe9d8]">
+                            New
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-4 text-[0.92rem] font-semibold text-[#e2eceb]">{achievement.title}</p>
+                      <p className="mt-2 line-clamp-2 text-[0.76rem] leading-5 text-[#8ea09d]">{achievement.description}</p>
+                      <p className="mt-3 text-[0.68rem] text-[#869693]">
+                        {new Date(achievement.earned_at).toLocaleDateString('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </button>
+                  ))}
+
+                  {achievements.length === 0 && (
+                    <div className="col-span-full rounded-[14px] border border-white/6 bg-white/[0.03] px-4 py-10 text-center">
+                      <p className="text-[0.95rem] font-medium text-[#dbe8e6]">No achievements yet</p>
+                      <p className="mt-2 text-[0.82rem] text-[#8ea09d]">
+                        Reach a goal or set a personal record to earn your first reward.
                       </p>
                     </div>
                   )}
@@ -930,6 +1488,34 @@ function Progress() {
         />
       )}
 
+      {showGoalModal && (
+        <GoalModal
+          goalMode={goalMode}
+          goalForm={goalForm}
+          setGoalForm={setGoalForm}
+          saving={saving}
+          onGoalTypeChange={handleGoalTypeChange}
+          closeGoalModal={closeGoalModal}
+          handleSaveGoal={handleSaveGoal}
+        />
+      )}
+
+      {goalAction && (
+        <GoalActionModal
+          goalAction={goalAction}
+          saving={saving}
+          setGoalAction={setGoalAction}
+          handleGoalAction={handleGoalAction}
+        />
+      )}
+
+      {achievementModal && (
+        <AchievementModal
+          achievement={achievementModal}
+          closeAchievementModal={closeAchievementModal}
+        />
+      )}
+
       {recordToDelete && (
         <DeleteProgressModal
           recordToDelete={recordToDelete}
@@ -947,6 +1533,202 @@ function Progress() {
           handleDeletePersonalRecord={handleDeletePersonalRecord}
         />
       )}
+    </div>
+  );
+}
+
+function GoalCard({ goal, currentValue, progress, onEdit, onCancel, onDelete }) {
+  return (
+    <article className="rounded-[14px] border border-white/7 bg-[#0f1615]/90 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[#cdb7ff]">
+            {getGoalTypeLabel(goal.goal_type)}
+          </p>
+          <p className="mt-2 text-[1.2rem] font-semibold text-[#e2eceb]">
+            {currentValue === null || currentValue === undefined
+              ? 'No current value'
+              : `${Number(currentValue).toFixed(1)} ${goal.target_unit}`}
+          </p>
+          <p className="mt-1 text-[0.76rem] text-[#8ea09d]">
+            Target: {Number(goal.target_value).toFixed(1)} {goal.target_unit}
+          </p>
+        </div>
+        <Target size={18} className="text-[#7fe9d8]" />
+      </div>
+
+      <div className="mt-4">
+        <div className="flex items-center justify-between text-[0.7rem] text-[#8ea09d]">
+          <span>Progress</span>
+          <span>{progress}%</span>
+        </div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#8f4aff] to-[#44ffcf]"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+
+      {goal.target_date && (
+        <p className="mt-3 text-[0.72rem] text-[#8ea09d]">
+          Target date: {formatReadableDate(goal.target_date)}
+        </p>
+      )}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" onClick={() => onEdit(goal)} className="inline-flex h-8 items-center gap-1 rounded-full border border-white/8 bg-white/[0.04] px-3 text-[0.72rem] text-[#deece9]">
+          <Pencil size={12} /> Edit
+        </button>
+        <button type="button" onClick={() => onCancel(goal)} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#f7b85b]/20 bg-[#2b2418] px-3 text-[0.72rem] text-[#f7b85b]">
+          <Ban size={12} /> Cancel
+        </button>
+        <button type="button" onClick={() => onDelete(goal)} className="inline-flex h-8 items-center gap-1 rounded-full border border-red-400/20 bg-red-500/10 px-3 text-[0.72rem] text-red-200">
+          <Trash2 size={12} /> Delete
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function GoalModal({ goalMode, goalForm, setGoalForm, saving, onGoalTypeChange, closeGoalModal, handleSaveGoal }) {
+  const canChooseDirection = ['target_weight', 'target_bmi'].includes(goalForm.goal_type);
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-[18px] border border-white/8 bg-[#071714] p-5 shadow-[0_0_60px_rgba(181,140,255,0.16)]">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-[1.15rem] font-semibold text-[#e2eceb]">
+              {goalMode === 'edit' ? 'Edit Fitness Goal' : 'Add Fitness Goal'}
+            </h3>
+            <p className="mt-1 text-[0.8rem] text-[#95a6a4]">Set a measurable target to track on your Progress page.</p>
+          </div>
+          <button type="button" onClick={closeGoalModal} className="text-[#97a7a5]"><X size={18} /></button>
+        </div>
+
+        <form onSubmit={handleSaveGoal} className="mt-5 grid gap-3">
+          <select
+            value={goalForm.goal_type}
+            onChange={(event) => onGoalTypeChange(event.target.value)}
+            className="h-11 rounded-[12px] border border-white/8 bg-[#0b1715] px-4 text-[#e2eceb] outline-none"
+            required
+          >
+            {goalTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+
+          {canChooseDirection && (
+            <select
+              value={goalForm.goal_direction}
+              onChange={(event) => setGoalForm((current) => ({ ...current, goal_direction: event.target.value }))}
+              className="h-11 rounded-[12px] border border-white/8 bg-[#0b1715] px-4 text-[#e2eceb] outline-none"
+            >
+              <option value="decrease">Decrease to target</option>
+              <option value="increase">Increase to target</option>
+              <option value="reach">Reach target</option>
+            </select>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_0.7fr]">
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={goalForm.target_value}
+              onChange={(event) => setGoalForm((current) => ({ ...current, target_value: event.target.value }))}
+              placeholder="Target value"
+              className="h-11 rounded-[12px] border border-white/8 bg-white/[0.03] px-4 text-[#e2eceb] outline-none placeholder:text-[#758684]"
+              required
+            />
+            <input
+              type="text"
+              value={goalForm.target_unit}
+              readOnly
+              className="h-11 rounded-[12px] border border-white/8 bg-white/[0.03] px-4 text-[#9caead] outline-none"
+            />
+          </div>
+
+          <input
+            type="date"
+            value={goalForm.target_date}
+            onChange={(event) => setGoalForm((current) => ({ ...current, target_date: event.target.value }))}
+            className="h-11 rounded-[12px] border border-white/8 bg-white/[0.03] px-4 text-[#e2eceb] outline-none"
+          />
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={closeGoalModal} className="h-11 rounded-full border border-white/8 px-4 text-[0.9rem] text-[#dbe8e6]" disabled={saving}>Cancel</button>
+            <button type="submit" className="h-11 rounded-full bg-gradient-to-r from-[#8f4aff] to-[#bf86ff] px-5 text-[0.9rem] font-semibold text-white disabled:opacity-60" disabled={saving}>
+              {saving ? 'Saving...' : goalMode === 'edit' ? 'Update Goal' : 'Save Goal'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AchievementModal({ achievement, closeAchievementModal }) {
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 px-4 backdrop-blur-sm">
+      <div className="relative w-full max-w-md overflow-hidden rounded-[22px] border border-[#cdb0ff]/25 bg-[#071714] p-6 text-center shadow-[0_0_80px_rgba(155,88,255,0.28)]">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(155,88,255,0.24),_transparent_48%)]" />
+        <button
+          type="button"
+          onClick={closeAchievementModal}
+          className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#dbe8e5]"
+          aria-label="Close achievement"
+        >
+          <X size={16} />
+        </button>
+
+        <div className="relative">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-[#8f4aff] via-[#9b58ff] to-[#bf86ff] text-white shadow-[0_0_40px_rgba(181,140,255,0.5)]">
+            <Trophy size={34} />
+          </div>
+          <p className="mt-5 text-[0.68rem] font-semibold uppercase tracking-[0.28em] text-[#cdb7ff]">
+            Achievement Unlocked
+          </p>
+          <h3 className="mt-3 text-[1.55rem] font-semibold tracking-[-0.04em] text-[#f1ecff]">
+            {achievement.title}
+          </h3>
+          <p className="mx-auto mt-3 max-w-sm text-[0.9rem] leading-7 text-[#a7b7b4]">
+            {achievement.description}
+          </p>
+          <button
+            type="button"
+            onClick={closeAchievementModal}
+            className="mt-6 h-11 rounded-full bg-gradient-to-r from-[#8f4aff] to-[#bf86ff] px-6 text-[0.9rem] font-semibold text-white"
+          >
+            Awesome!
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GoalActionModal({ goalAction, saving, setGoalAction, handleGoalAction }) {
+  const deleting = goalAction.type === 'delete';
+
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-[18px] border border-white/8 bg-[#071714] p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-red-400/20 bg-red-500/10 text-red-200"><AlertTriangle size={18} /></div>
+          <div>
+            <h3 className="text-[1.1rem] font-semibold text-[#e2eceb]">{deleting ? 'Delete fitness goal?' : 'Cancel fitness goal?'}</h3>
+            <p className="mt-2 text-[0.86rem] leading-6 text-[#97aaa8]">
+              {deleting ? 'This permanently removes the goal.' : 'This keeps the goal record but marks it as cancelled.'}
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex justify-end gap-3">
+          <button type="button" onClick={() => setGoalAction(null)} className="h-10 rounded-full border border-white/8 px-4 text-[0.86rem] text-[#dbe8e6]" disabled={saving}>Go Back</button>
+          <button type="button" onClick={handleGoalAction} className="h-10 rounded-full bg-red-500/80 px-5 text-[0.86rem] font-semibold text-white disabled:opacity-60" disabled={saving}>
+            {saving ? 'Processing...' : deleting ? 'Delete' : 'Cancel Goal'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Award,
   Bell,
   CalendarDays,
   CheckCircle2,
@@ -28,6 +29,11 @@ import {
   getUserWorkouts,
   updateWorkout,
 } from '../../services/workoutService';
+import {
+  getUserAchievements,
+  markAchievementAsRead,
+} from '../../services/achievementService';
+import { evaluateWorkoutRewards } from '../../services/rewardService';
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, to: '/dashboard' },
@@ -136,6 +142,8 @@ function WorkoutTracker({ mode = 'active' }) {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [editingWorkout, setEditingWorkout] = useState(null);
   const [selectedWorkout, setSelectedWorkout] = useState(null);
+  const [achievements, setAchievements] = useState([]);
+  const [achievementModal, setAchievementModal] = useState(null);
 
   const filteredExercises = useMemo(
     () => filterExercises(exercises, searchQuery),
@@ -151,6 +159,7 @@ function WorkoutTracker({ mode = 'active' }) {
     0
   );
   const totalVolume = workouts.reduce((total, workout) => total + getWorkoutVolume(workout), 0);
+  const unreadAchievementCount = achievements.filter((achievement) => !achievement.is_read).length;
 
   useEffect(() => {
     loadWorkoutPage();
@@ -169,14 +178,16 @@ function WorkoutTracker({ mode = 'active' }) {
         return;
       }
 
-      const [workoutData, exerciseData] = await Promise.all([
+      const [workoutData, exerciseData, achievementData] = await Promise.all([
         getUserWorkouts(currentUser.id),
         getExerciseLibrary(),
+        getUserAchievements(currentUser.id),
       ]);
 
       setUser(currentUser);
       setWorkouts(workoutData);
       setExercises(exerciseData);
+      setAchievements(achievementData);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load workout page.');
     } finally {
@@ -226,22 +237,73 @@ function WorkoutTracker({ mode = 'active' }) {
           ...formData,
           user_id: user.id,
         });
+
+        const refreshedWorkouts = await getUserWorkouts(user.id);
+        setWorkouts(refreshedWorkouts);
         setSuccessMessage('Workout updated successfully.');
       } else {
+        const previousWorkouts = [...workouts];
+
         await createWorkout({
           ...formData,
           user_id: user.id,
         });
+
+        const refreshedWorkouts = await getUserWorkouts(user.id);
+        setWorkouts(refreshedWorkouts);
+
+        const rewardResult = await evaluateWorkoutRewards({
+          userId: user.id,
+          workouts: refreshedWorkouts,
+          previousWorkouts,
+        });
+
+        if (rewardResult.earnedAchievements?.length > 0) {
+          setAchievements((current) => [
+            ...rewardResult.earnedAchievements,
+            ...current.filter(
+              (achievement) =>
+                !rewardResult.earnedAchievements.some(
+                  (earned) => earned.achievement_id === achievement.achievement_id
+                )
+            ),
+          ]);
+          setAchievementModal(rewardResult.earnedAchievements[0]);
+        }
+
         setSuccessMessage('Workout created successfully.');
       }
 
       setShowWorkoutModal(false);
       setEditingWorkout(null);
-      await loadWorkoutPage();
     } catch (error) {
       setErrorMessage(error.message || 'Workout operation failed.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function closeAchievementModal() {
+    const achievement = achievementModal;
+    setAchievementModal(null);
+
+    if (!achievement || achievement.is_read || !user?.id) {
+      return;
+    }
+
+    try {
+      const updated = await markAchievementAsRead(
+        achievement.achievement_id,
+        user.id
+      );
+
+      setAchievements((current) =>
+        current.map((item) =>
+          item.achievement_id === updated.achievement_id ? updated : item
+        )
+      );
+    } catch (error) {
+      setErrorMessage(error.message || 'Failed to update achievement notification.');
     }
   }
 
@@ -344,8 +406,23 @@ function WorkoutTracker({ mode = 'active' }) {
               <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06] xl:hidden" aria-label="Search">
                 <Search size={16} />
               </button>
-              <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Notifications">
+              <button
+                type="button"
+                onClick={() => {
+                  const latestUnread = achievements.find((achievement) => !achievement.is_read);
+                  if (latestUnread) {
+                    setAchievementModal(latestUnread);
+                  }
+                }}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]"
+                aria-label="Achievements"
+              >
                 <Bell size={16} />
+                {unreadAchievementCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#9b58ff] px-1 text-[0.6rem] font-bold text-white">
+                    {unreadAchievementCount > 9 ? '9+' : unreadAchievementCount}
+                  </span>
+                )}
               </button>
               <Link
                 to="/profile"
@@ -652,6 +729,13 @@ function WorkoutTracker({ mode = 'active' }) {
         }}
         onConfirm={handleConfirmDelete}
       />
+
+      {achievementModal && (
+        <AchievementUnlockedModal
+          achievement={achievementModal}
+          onClose={closeAchievementModal}
+        />
+      )}
     </div>
   );
 }
@@ -1049,6 +1133,40 @@ function DeleteWorkoutModal({ open, workout, deleting, onClose, onConfirm }) {
             className="h-10 rounded-full bg-red-500/90 px-5 text-[0.88rem] font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {deleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AchievementUnlockedModal({ achievement, onClose }) {
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 px-4 backdrop-blur-md">
+      <div className="relative w-full max-w-md overflow-hidden rounded-[24px] border border-[#cdb0ff]/25 bg-[#071714] p-6 text-center shadow-[0_0_80px_rgba(155,88,255,0.3)]">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(155,88,255,0.28),_transparent_48%)]" />
+
+        <div className="relative">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-[#d6c1ff]/25 bg-[#21153d] text-[#d8c7ff] shadow-[0_0_40px_rgba(155,88,255,0.35)]">
+            <Award size={36} />
+          </div>
+
+          <p className="mt-5 text-[0.68rem] font-semibold uppercase tracking-[0.28em] text-[#bda5ff]">
+            Achievement Unlocked
+          </p>
+          <h3 className="mt-3 text-[1.5rem] font-semibold tracking-[-0.04em] text-[#edf4f2]">
+            {achievement.title}
+          </h3>
+          <p className="mt-3 text-[0.9rem] leading-7 text-[#a8b8b5]">
+            {achievement.description}
+          </p>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-6 inline-flex h-11 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#8f4aff] via-[#9b58ff] to-[#bf86ff] px-6 text-[0.9rem] font-semibold text-white shadow-[0_12px_32px_rgba(145,76,255,0.32)]"
+          >
+            <CheckCircle2 size={16} /> Continue
           </button>
         </div>
       </div>
