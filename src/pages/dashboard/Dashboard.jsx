@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Award,
   Bell,
   CalendarDays,
   ChevronDown,
   CheckCircle2,
   Dumbbell,
   Flame,
+  Flag,
   LayoutGrid,
   Search,
   Settings,
@@ -18,6 +20,7 @@ import heroMark from '../../assets/hero.png';
 import { waitForCurrentUser } from '../../services/authService';
 import {
   getDashboardProfile,
+  getDashboardRewardOverview,
   getProgressOverview,
   getRecentWorkouts,
   getUpcomingSchedules,
@@ -112,6 +115,39 @@ function buildChartPoints(progressRecords) {
   });
 }
 
+function formatAchievementDate(dateString) {
+  if (!dateString) {
+    return 'Recently earned';
+  }
+
+  return new Date(dateString).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function formatGoalType(goalType) {
+  const labels = {
+    target_weight: 'Target Weight',
+    target_bmi: 'Target BMI',
+    workout_count: 'Workout Count',
+    workout_streak: 'Workout Streak',
+  };
+
+  return labels[goalType] || 'Fitness Goal';
+}
+
+function formatGoalDirection(direction) {
+  const labels = {
+    increase: 'Increase to',
+    decrease: 'Decrease to',
+    reach: 'Reach',
+  };
+
+  return labels[direction] || 'Reach';
+}
+
 function Dashboard() {
   const navigate = useNavigate();
 
@@ -123,6 +159,17 @@ function Dashboard() {
     previous: null,
     records: [],
     totalRecords: 0,
+  });
+  const [rewardOverview, setRewardOverview] = useState({
+    latestAchievement: null,
+    achievements: [],
+    totalAchievements: 0,
+    unreadAchievements: 0,
+    latestActiveGoal: null,
+    activeGoals: [],
+    completedGoals: [],
+    activeGoalCount: 0,
+    completedGoalCount: 0,
   });
   const [pageLoading, setPageLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -144,11 +191,12 @@ function Dashboard() {
           return;
         }
 
-        const [profileData, workoutsData, schedulesData, progressData] = await Promise.all([
+        const [profileData, workoutsData, schedulesData, progressData, rewardData] = await Promise.all([
           getDashboardProfile(user.id),
           getRecentWorkouts(user.id),
           getUpcomingSchedules(user.id),
           getProgressOverview(user.id),
+          getDashboardRewardOverview(user.id),
         ]);
 
         if (!isMounted) {
@@ -159,6 +207,7 @@ function Dashboard() {
         setRecentWorkouts(workoutsData);
         setUpcomingSchedules(schedulesData);
         setProgressOverview(progressData);
+        setRewardOverview(rewardData);
       } catch (error) {
         if (isMounted) {
           setErrorMessage(error.message || 'Failed to load dashboard.');
@@ -200,6 +249,8 @@ function Dashboard() {
   const workoutCount = recentWorkouts.length;
   const scheduleCount = upcomingSchedules.length;
   const goalLabel = profile?.fitness_goal || 'Not Set';
+  const latestAchievement = rewardOverview.latestAchievement;
+  const latestActiveGoal = rewardOverview.latestActiveGoal;
 
   if (pageLoading) {
     return (
@@ -276,9 +327,18 @@ function Dashboard() {
                 <Search size={16} />
               </button>
 
-              <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Notifications">
+              <Link
+                to="/progress"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]"
+                aria-label={`Notifications${rewardOverview.unreadAchievements ? ` (${rewardOverview.unreadAchievements} unread)` : ''}`}
+              >
                 <Bell size={16} />
-              </button>
+                {rewardOverview.unreadAchievements > 0 && (
+                  <span className="absolute -right-1 -top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-[#9b58ff] px-1 text-[0.55rem] font-bold text-white">
+                    {rewardOverview.unreadAchievements > 9 ? '9+' : rewardOverview.unreadAchievements}
+                  </span>
+                )}
+              </Link>
 
               <Link
                 to="/profile"
@@ -392,6 +452,75 @@ function Dashboard() {
                     </div>
                   </article>
                 </div>
+              </section>
+
+              <section className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
+                <article className="relative overflow-hidden rounded-[14px] border border-[#cbb7ff]/15 bg-[linear-gradient(135deg,rgba(139,86,255,0.15),rgba(17,25,23,0.96)_48%,rgba(68,255,207,0.06))] p-4 shadow-[0_0_28px_rgba(181,140,255,0.08)]">
+                  <div className="pointer-events-none absolute right-[-3rem] top-[-4rem] h-36 w-36 rounded-full bg-[#b36bff]/15 blur-[80px]" />
+                  <div className="relative flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#cdb0ff]/20 bg-[#1a1530] text-[#d8c7ff]">
+                        <Award size={19} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7a6ec]">Latest Achievement</p>
+                        <h3 className="mt-2 text-[1.15rem] font-semibold text-[#edf3f2]">
+                          {latestAchievement?.title || 'No achievements yet'}
+                        </h3>
+                        <p className="mt-2 max-w-[720px] text-[0.82rem] leading-6 text-[#9eaeac]">
+                          {latestAchievement?.description || 'Complete workouts, reach fitness goals, and set personal records to unlock achievements.'}
+                        </p>
+                        {latestAchievement && (
+                          <p className="mt-2 text-[0.68rem] text-[#887f9e]">
+                            Earned {formatAchievementDate(latestAchievement.earned_at)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <Link to="/progress" className="rounded-full border border-white/8 bg-white/[0.04] px-4 py-2 text-[0.78rem] font-medium text-[#dfd5ff] transition hover:border-[#c29aff]/30 hover:bg-white/[0.07]">
+                      View Achievements
+                    </Link>
+                  </div>
+                  <div className="relative mt-4 grid gap-3 sm:grid-cols-2">
+                    <MiniStat label="Total Achievements" value={rewardOverview.totalAchievements} />
+                    <MiniStat label="Unread Rewards" value={rewardOverview.unreadAchievements} />
+                  </div>
+                </article>
+
+                <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(68,255,207,0.04)]">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#9db0ad]">Active Fitness Goal</p>
+                      <h3 className="mt-2 text-[1.15rem] font-semibold text-[#edf3f2]">
+                        {latestActiveGoal ? formatGoalType(latestActiveGoal.goal_type) : 'No active goal'}
+                      </h3>
+                    </div>
+                    <Flag size={18} className="text-[#72e5cf]" />
+                  </div>
+
+                  {latestActiveGoal ? (
+                    <div className="mt-4 rounded-[12px] border border-white/7 bg-white/[0.03] p-4">
+                      <p className="text-[0.72rem] uppercase tracking-[0.18em] text-[#8fa19e]">
+                        {formatGoalDirection(latestActiveGoal.goal_direction)}
+                      </p>
+                      <p className="mt-2 text-[1.75rem] font-semibold text-[#e8f1ef]">
+                        {Number(latestActiveGoal.target_value).toLocaleString()} <span className="text-[0.85rem] font-medium text-[#9badaa]">{latestActiveGoal.target_unit}</span>
+                      </p>
+                      <p className="mt-2 text-[0.76rem] text-[#8fa19e]">
+                        {latestActiveGoal.target_date ? `Target date: ${formatAchievementDate(latestActiveGoal.target_date)}` : 'No target date set'}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-4 rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
+                      Create a weight, BMI, workout count, or workout streak goal on the Progress page.
+                    </p>
+                  )}
+
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <MiniStat label="Active Goals" value={rewardOverview.activeGoalCount} />
+                    <MiniStat label="Completed Goals" value={rewardOverview.completedGoalCount} />
+                  </div>
+                </article>
               </section>
 
               <section className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] 2xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
