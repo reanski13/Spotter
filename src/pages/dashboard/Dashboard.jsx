@@ -34,17 +34,9 @@ const sidebarItems = [
 
 function getInitials(fullName = '') {
   const safeName = fullName.trim();
-
-  if (!safeName) {
-    return 'SP';
-  }
-
+  if (!safeName) return 'SP';
   const parts = safeName.split(/\s+/);
-
-  if (parts.length === 1) {
-    return parts[0].slice(0, 2).toUpperCase();
-  }
-
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
@@ -59,47 +51,25 @@ function buildFallbackProfile(user) {
 }
 
 function formatScheduleDate(dateString) {
-  if (!dateString) {
-    return 'TBD';
-  }
-
+  if (!dateString) return 'TBD';
   const date = new Date(dateString);
-
-  return date
-    .toLocaleDateString('en-US', {
-      month: 'short',
-      day: '2-digit',
-    })
-    .toUpperCase();
+  return date.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }).toUpperCase();
 }
 
 function formatReadableDate(dateString) {
-  if (!dateString) {
-    return 'No date set';
-  }
-
+  if (!dateString) return 'No date set';
   const date = new Date(dateString);
-
-  return date.toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-  });
+  return date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
 function buildChartPoints(progressRecords) {
   const records = [...(progressRecords ?? [])]
-    .filter((record) => record.body_weight !== null && record.body_weight !== undefined)
+    .filter((r) => r.body_weight !== null && r.body_weight !== undefined)
     .reverse();
 
-  if (records.length < 2) {
-    return [
-      [0, 150],
-      [384, 150],
-    ];
-  }
+  if (records.length < 2) return [[0, 150], [384, 150]];
 
-  const weights = records.map((record) => Number(record.body_weight));
+  const weights = records.map((r) => Number(r.body_weight));
   const minWeight = Math.min(...weights);
   const maxWeight = Math.max(...weights);
   const range = maxWeight - minWeight || 1;
@@ -107,7 +77,6 @@ function buildChartPoints(progressRecords) {
   return weights.map((weight, index) => {
     const x = records.length === 1 ? 0 : (index / (records.length - 1)) * 384;
     const y = 190 - ((weight - minWeight) / range) * 120;
-
     return [x, y];
   });
 }
@@ -136,11 +105,8 @@ function Dashboard() {
 
       try {
         const user = await waitForCurrentUser();
-
         if (!user) {
-          if (isMounted) {
-            navigate('/login', { replace: true });
-          }
+          if (isMounted) navigate('/login', { replace: true });
           return;
         }
 
@@ -151,40 +117,27 @@ function Dashboard() {
           getProgressOverview(user.id),
         ]);
 
-        if (!isMounted) {
-          return;
-        }
+        if (!isMounted) return;
 
         setProfile(profileData || buildFallbackProfile(user));
         setRecentWorkouts(workoutsData);
         setUpcomingSchedules(schedulesData);
         setProgressOverview(progressData);
       } catch (error) {
-        if (isMounted) {
-          setErrorMessage(error.message || 'Failed to load dashboard.');
-        }
+        if (isMounted) setErrorMessage(error.message || 'Failed to load dashboard.');
       } finally {
-        if (isMounted) {
-          setPageLoading(false);
-        }
+        if (isMounted) setPageLoading(false);
       }
     }
 
     loadDashboard();
-
-    return () => {
-      isMounted = false;
-    };
+    return () => { isMounted = false; };
   }, [navigate]);
 
   const displayName = profile?.full_name || 'Spotter User';
   const initials = getInitials(displayName);
 
-  const chartPoints = useMemo(
-    () => buildChartPoints(progressOverview.records),
-    [progressOverview.records]
-  );
-
+  const chartPoints = useMemo(() => buildChartPoints(progressOverview.records), [progressOverview.records]);
   const chartLine = chartPoints.map(([x, y]) => `${x},${y}`).join(' ');
   const chartArea = `${chartLine} 384,220 0,220`;
 
@@ -203,7 +156,7 @@ function Dashboard() {
 
   if (pageLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#021312] text-[#e2eceb]">
+      <div className="flex h-screen items-center justify-center bg-[#021312] text-[#e2eceb]">
         <div className="rounded-2xl border border-white/10 bg-white/[0.04] px-6 py-4 text-sm text-[#dce9e7]">
           Loading dashboard...
         </div>
@@ -212,13 +165,17 @@ function Dashboard() {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#021312] text-[#e2eceb]">
+    <div className="relative h-screen overflow-hidden bg-[#021312] text-[#e2eceb]">
+      {/* Background layers */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(115,59,255,0.16),_transparent_36%),radial-gradient(circle_at_82%_10%,_rgba(68,255,207,0.08),_transparent_26%),linear-gradient(180deg,#021312_0%,#041815_50%,#021312_100%)]" />
       <div className="pointer-events-none absolute inset-0 opacity-25 [background-image:linear-gradient(rgba(153,230,207,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(153,230,207,0.06)_1px,transparent_1px)] [background-size:72px_72px] [mask-image:linear-gradient(to_bottom,white,transparent_92%)]" />
       <div className="pointer-events-none absolute left-[-6rem] top-[12rem] h-[24rem] w-[24rem] rounded-full bg-[#b36bff]/18 blur-[140px]" />
       <div className="pointer-events-none absolute right-[-8rem] top-[34rem] h-[22rem] w-[22rem] rounded-full bg-[#42ffd2]/10 blur-[140px]" />
 
-      <div className="relative mx-auto flex min-h-screen max-w-[1920px]">
+      {/* Root flex row — fills the locked h-screen */}
+      <div className="relative mx-auto flex h-full max-w-[1920px]">
+
+        {/* Sidebar — sticky by virtue of the parent being h-screen */}
         <aside
           className="hidden shrink-0 border-r border-white/6 bg-[#041611]/90 px-4 py-4 backdrop-blur lg:flex lg:flex-col"
           style={{ width: 'clamp(220px, 18vw, 300px)' }}
@@ -260,8 +217,10 @@ function Dashboard() {
           </div>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <header className="relative z-10 flex items-center gap-4 border-b border-white/6 bg-white/[0.02] px-4 py-4 backdrop-blur sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+        {/* Right column: header + scrollable main */}
+        <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+
+          <header className="relative z-10 flex shrink-0 items-center gap-4 border-b border-white/6 bg-white/[0.02] px-4 py-4 backdrop-blur sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="relative hidden flex-1 items-center xl:flex">
               <Search size={17} className="absolute left-4 text-[#728784]" />
               <input
@@ -275,11 +234,9 @@ function Dashboard() {
               <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06] xl:hidden" aria-label="Search">
                 <Search size={16} />
               </button>
-
               <button className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]" aria-label="Notifications">
                 <Bell size={16} />
               </button>
-
               <Link
                 to="/profile"
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-white/6 bg-white/[0.04] text-[#dbe8e5] transition hover:border-white/15 hover:bg-white/[0.06]"
@@ -287,7 +244,6 @@ function Dashboard() {
               >
                 <Settings size={16} />
               </Link>
-
               <Link
                 to="/profile"
                 className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#0d221f]"
@@ -300,8 +256,10 @@ function Dashboard() {
             </div>
           </header>
 
-          <main className="relative z-10 flex-1 px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+          {/* THIS is the only scrolling element */}
+          <main className="relative z-10 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="mx-auto max-w-[1720px]">
+
               <section className="mb-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#6e58ff]/30 bg-[#14162a]/80 px-4 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-[#d8d2ff] shadow-[0_0_20px_rgba(126,92,255,0.18)] backdrop-blur">
                   <span className="h-2 w-2 rounded-full bg-[#d8d2ff] shadow-[0_0_10px_rgba(216,210,255,0.8)]" />
@@ -323,7 +281,6 @@ function Dashboard() {
                       Here is your current training overview, upcoming schedule, and recent activity.
                     </p>
                   </div>
-
                   <Link
                     to="/profile"
                     className="inline-flex h-10 items-center justify-center rounded-full border border-white/8 bg-white/[0.04] px-5 text-[0.88rem] font-medium text-[#deece9] transition hover:border-[#c29aff]/30 hover:bg-white/[0.07]"
@@ -370,9 +327,7 @@ function Dashboard() {
                     <div className="flex items-start justify-between">
                       <div>
                         <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Workouts</p>
-                        <p className="mt-2 text-[2rem] font-semibold leading-none text-[#dce9e7]">
-                          {workoutCount}
-                        </p>
+                        <p className="mt-2 text-[2rem] font-semibold leading-none text-[#dce9e7]">{workoutCount}</p>
                         <p className="mt-1 text-[0.72rem] text-[#aab9b7]">Recent saved records</p>
                       </div>
                       <Dumbbell size={15} className="text-[#cdb7ff]" />
@@ -383,9 +338,7 @@ function Dashboard() {
                     <div className="flex items-start justify-between">
                       <div>
                         <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Goal</p>
-                        <p className="mt-2 text-[1.35rem] font-semibold leading-tight text-[#dce9e7]">
-                          {goalLabel}
-                        </p>
+                        <p className="mt-2 text-[1.35rem] font-semibold leading-tight text-[#dce9e7]">{goalLabel}</p>
                         <p className="mt-1 text-[0.72rem] text-[#aab9b7]">Profile-based tracking</p>
                       </div>
                       <Flame size={15} className="text-[#f3b257]" />
@@ -405,13 +358,11 @@ function Dashboard() {
                       Monthly <ChevronDown size={13} className="text-[#9ba9a7]" />
                     </button>
                   </div>
-
                   <div className="mt-4 flex justify-end">
                     <span className="rounded-md border border-[#cbb7ff]/20 bg-[#1a1628] px-2.5 py-1 text-[0.68rem] text-[#bda6ff]">
                       Current: {currentWeight}
                     </span>
                   </div>
-
                   <div className="mt-3 h-[210px] rounded-[10px] bg-[linear-gradient(180deg,#0f1615_0%,#121a19_100%)] p-2 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.02)]">
                     <svg viewBox="0 0 384 220" className="h-full w-full overflow-visible">
                       <defs>
@@ -441,13 +392,11 @@ function Dashboard() {
                 <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(255,255,255,0.03)]">
                   <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Progress Overview</h3>
                   <p className="mt-1 text-[0.78rem] text-[#96a8a6]">{goalLabel}</p>
-
                   <div className="mt-5 grid gap-3 sm:grid-cols-3">
                     <MiniStat label="Current Weight" value={currentWeight} />
                     <MiniStat label="Latest BMI" value={latestBmi} />
                     <MiniStat label="Records" value={progressOverview.totalRecords} />
                   </div>
-
                   {progressOverview.totalRecords === 0 && (
                     <p className="mt-5 rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
                       No progress records yet. Add your first record on the Progress page.
@@ -456,20 +405,18 @@ function Dashboard() {
                 </article>
               </section>
 
-              <section className="mt-3 grid gap-3 xl:grid-cols-[minmax(300px,0.52fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(320px,0.5fr)_minmax(0,1fr)]">
+              <section className="mt-3 grid gap-3 pb-6 xl:grid-cols-[minmax(300px,0.52fr)_minmax(0,1fr)] 2xl:grid-cols-[minmax(320px,0.5fr)_minmax(0,1fr)]">
                 <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(181,140,255,0.04)]">
                   <div className="flex items-center justify-between">
                     <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Schedule</h3>
                     <Link to="/schedule" className="text-[0.8rem] text-[#cdb7ff]">View All</Link>
                   </div>
-
                   <div className="mt-4 space-y-4">
                     {scheduleCount === 0 && (
                       <p className="rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
                         No upcoming workouts scheduled yet.
                       </p>
                     )}
-
                     {upcomingSchedules.map((schedule, index) => (
                       <div key={schedule.schedule_id} className="flex gap-3">
                         <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-[8px] border border-white/8 bg-[#0f1716] text-[0.62rem] font-semibold uppercase tracking-[0.2em] text-[#8f9f9d]">
@@ -494,14 +441,12 @@ function Dashboard() {
                     <h3 className="text-[1rem] font-medium text-[#dbe8e6]">Recent Activity</h3>
                     <Link to="/history" className="text-[0.8rem] text-[#cdb7ff]">View All</Link>
                   </div>
-
                   <div className="mt-5 space-y-6">
                     {recentWorkouts.length === 0 && (
                       <p className="rounded-[12px] border border-white/7 bg-white/[0.03] px-4 py-3 text-[0.82rem] leading-6 text-[#97aaa8]">
                         No recent workout records yet.
                       </p>
                     )}
-
                     {recentWorkouts.map((workout) => (
                       <div key={workout.workout_id} className="flex items-start justify-between gap-4">
                         <div className="flex min-w-0 items-start gap-3">
@@ -515,7 +460,6 @@ function Dashboard() {
                             </p>
                           </div>
                         </div>
-
                         <div className="text-right">
                           <p className="text-[0.8rem] font-semibold text-[#dbe9e6]">Logged</p>
                           {workout.notes ? (
@@ -529,6 +473,7 @@ function Dashboard() {
                   </div>
                 </article>
               </section>
+
             </div>
           </main>
         </div>

@@ -278,13 +278,13 @@ function WorkoutTracker({ mode = 'active' }) {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#021312] text-[#e4ecea]">
+    <div className="relative h-screen overflow-hidden bg-[#021312] text-[#e2eceb]">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(115,59,255,0.16),_transparent_36%),radial-gradient(circle_at_82%_10%,_rgba(68,255,207,0.08),_transparent_26%),linear-gradient(180deg,#021312_0%,#041815_50%,#021312_100%)]" />
       <div className="pointer-events-none absolute inset-0 opacity-25 [background-image:linear-gradient(rgba(153,230,207,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(153,230,207,0.06)_1px,transparent_1px)] [background-size:72px_72px] [mask-image:linear-gradient(to_bottom,white,transparent_92%)]" />
       <div className="pointer-events-none absolute left-[-6rem] top-[12rem] h-[24rem] w-[24rem] rounded-full bg-[#b36bff]/18 blur-[140px]" />
       <div className="pointer-events-none absolute right-[-8rem] top-[34rem] h-[22rem] w-[22rem] rounded-full bg-[#42ffd2]/10 blur-[140px]" />
 
-      <div className="relative mx-auto flex min-h-screen max-w-[1920px]">
+      <div className="relative mx-auto flex h-full max-w-[1920px]">
         <aside
           className="hidden shrink-0 border-r border-white/6 bg-[#041611]/90 px-4 py-4 backdrop-blur lg:flex lg:flex-col"
           style={{ width: 'clamp(220px, 18vw, 300px)' }}
@@ -327,8 +327,8 @@ function WorkoutTracker({ mode = 'active' }) {
           </div>
         </aside>
 
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          <header className="relative z-10 flex items-center gap-4 border-b border-white/6 bg-white/[0.02] px-4 py-4 backdrop-blur sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+       <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="relative z-10 flex shrink-0 items-center gap-4 border-b border-white/6 bg-white/[0.02] px-4 py-4 backdrop-blur sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="relative hidden flex-1 items-center xl:flex">
               <Search size={17} className="absolute left-4 text-[#728784]" />
               <input
@@ -359,7 +359,7 @@ function WorkoutTracker({ mode = 'active' }) {
             </div>
           </header>
 
-          <main className="relative z-10 flex-1 px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+          <main className="relative z-10 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="mx-auto max-w-[1720px]">
               <section className="mb-6">
                 <div className="inline-flex items-center gap-2 rounded-full border border-[#6e58ff]/30 bg-[#14162a]/80 px-4 py-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.24em] text-[#d8d2ff] shadow-[0_0_20px_rgba(126,92,255,0.18)] backdrop-blur">
