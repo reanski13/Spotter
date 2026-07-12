@@ -117,11 +117,7 @@ function LandingPage() {
               >
                 <Bell size={16} />
               </button>
-              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#0d221f] shadow-[0_0_16px_rgba(114,255,221,0.18)]">
-                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#d8c7ff] to-[#8f5dff] text-[0.65rem] font-semibold text-white">
-                  ST
-                </div>
-              </div>
+              
               <button
                 type="button"
                 className="ml-1 flex h-10 w-10 items-center justify-center rounded-full border border-white/8 bg-white/5 text-[#dbe8e5] md:hidden"
