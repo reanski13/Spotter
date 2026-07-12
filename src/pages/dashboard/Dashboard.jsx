@@ -333,9 +333,9 @@ function Dashboard() {
                 </div>
               </section>
 
-              <section className="grid gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(240px,0.42fr)] 2xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.38fr)]">
-                <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(210px,0.34fr)]">
-                  <article className="relative overflow-hidden rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121816_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_32px_rgba(181,140,255,0.06)] xl:row-span-2">
+              <section className="grid gap-3 xl:h-[430px] xl:grid-cols-[minmax(0,1.4fr)_minmax(240px,0.42fr)] 2xl:h-[456px] 2xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,0.38fr)] xl:items-stretch">
+                <div className="grid h-full gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(210px,0.34fr)] xl:grid-rows-[minmax(0,1fr)_minmax(0,1fr)] xl:items-stretch">
+                  <article className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121816_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_32px_rgba(181,140,255,0.06)] xl:row-span-2 2xl:min-h-0">
                     <div className="pointer-events-none absolute left-[-5rem] top-[-4rem] h-44 w-44 rounded-full bg-[#b36bff]/12 blur-[100px]" />
                     <div className="pointer-events-none absolute right-[-2rem] bottom-[-3rem] h-36 w-36 rounded-full bg-[#42ffd2]/8 blur-[100px]" />
                     <div className="inline-flex rounded-full border border-white/10 bg-[#151d1b] px-2.5 py-1 text-[0.62rem] font-semibold uppercase tracking-[0.22em] text-[#c6b3ff] shadow-[0_0_20px_rgba(181,140,255,0.08)]">
@@ -366,7 +366,7 @@ function Dashboard() {
                     </div>
                   </article>
 
-                  <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121815_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(103,255,215,0.05)]">
+                  <article className="flex h-full min-h-0 flex-col rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121815_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(103,255,215,0.05)]">
                     <div className="flex items-start justify-between">
                       <div>
                         <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Workouts</p>
@@ -379,7 +379,7 @@ function Dashboard() {
                     </div>
                   </article>
 
-                  <article className="rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121815_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(255,183,103,0.05)]">
+                  <article className="flex h-full min-h-0 flex-col rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#121815_0%,#101715_100%)] p-4 shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_28px_rgba(255,183,103,0.05)]">
                     <div className="flex items-start justify-between">
                       <div>
                         <p className="text-[0.64rem] font-semibold uppercase tracking-[0.24em] text-[#b7bdc0]">Goal</p>

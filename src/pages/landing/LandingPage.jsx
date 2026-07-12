@@ -15,8 +15,6 @@ import {
 } from 'lucide-react';
 import heroMark from '../../assets/hero.png';
 
-const navLinks = ['Home', 'Workouts', 'Progress', 'Coach'];
-
 const features = [
   {
     title: 'AI Personal Trainer',
@@ -96,18 +94,6 @@ function LandingPage() {
               </div>
               <span className="text-[1.1rem] font-semibold tracking-[-0.03em] text-[#dcebea]">Spotter</span>
             </div>
-
-            <nav className="hidden items-center gap-8 md:flex">
-              {navLinks.map((label, index) => (
-                <a
-                  key={label}
-                  href={`#${label.toLowerCase()}`}
-                  className={`text-[0.95rem] transition-colors ${index === 0 ? 'text-[#cdb6ff] drop-shadow-[0_0_14px_rgba(190,120,255,0.6)]' : 'text-[#c8d9d7] hover:text-white'}`}
-                >
-                  {label}
-                </a>
-              ))}
-            </nav>
 
             <div className="flex items-center gap-3">
               <button
