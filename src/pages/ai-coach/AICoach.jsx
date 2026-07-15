@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarDays,
@@ -16,6 +16,17 @@ import {
   UserCircle2,
 } from 'lucide-react';
 import heroMark from '../../assets/hero.png';
+import { getCurrentUser } from '../../services/authService';
+import { getUserProfile } from '../../services/profileService';
+import { sendCoachMessage } from '../../services/aiService';
+
+function getInitials(fullName = '') {
+  const safe = fullName.trim();
+  if (!safe) return 'SA';
+  const parts = safe.split(/\s+/);
+  const initials = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : safe.slice(0, 2);
+  return initials.toUpperCase();
+}
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, to: '/dashboard' },
@@ -94,15 +105,27 @@ function CoachMessage({ msg }) {
         </div>
         <div className="mt-1.5 flex items-center gap-2 px-1">
           <span className="text-[0.65rem] text-[#4a5a58]">{msg.ts}</span>
-          <button className="text-[#4a5a58] hover:text-[#cdb7ff] transition"><ThumbsUp size={11} /></button>
-          <button className="text-[#4a5a58] hover:text-[#ff9d9d] transition"><ThumbsDown size={11} /></button>
+          {msg.error && msg.onRetry && (
+            <button
+              onClick={msg.onRetry}
+              className="text-[0.68rem] font-semibold text-[#cdb7ff] hover:text-[#e2d8ff] transition"
+            >
+              Retry
+            </button>
+          )}
+          {!msg.error && (
+            <>
+              <button className="text-[#4a5a58] hover:text-[#cdb7ff] transition"><ThumbsUp size={11} /></button>
+              <button className="text-[#4a5a58] hover:text-[#ff9d9d] transition"><ThumbsDown size={11} /></button>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function UserMessage({ msg }) {
+function UserMessage({ msg, initials }) {
   return (
     <div className="flex items-end justify-end gap-3">
       <div className="max-w-[70%]">
@@ -112,96 +135,117 @@ function UserMessage({ msg }) {
         <p className="mt-1 text-right text-[0.65rem] text-[#4a5a58]">{msg.ts}</p>
       </div>
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#d8c7ff] to-[#8f5dff] text-[0.6rem] font-semibold text-white">
-        GA
+        {initials}
       </div>
     </div>
   );
 }
 
+function timestamp() {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 function AICoach() {
-  const [messages, setMessages] = useState([]);
+  const navigate = useNavigate();
+  const [messages, setMessages] = useState(() => {
+    try {
+      const saved = localStorage.getItem('spotter_coach_messages');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [initials, setInitials] = useState('SA');
+  const [sending, setSending] = useState(false);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
+  const previousInteractionId = useRef(localStorage.getItem('spotter_last_interaction_id') || null);
+  const MAX_MESSAGE_LENGTH = 1500;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isTyping]);
 
-  const handleSend = async () => {
-    const text = inputValue.trim();
-    if (!text) return;
+  useEffect(() => {
+    try {
+      localStorage.setItem('spotter_coach_messages', JSON.stringify(messages));
+    } catch {
+      // storage full or unavailable — safe to ignore
+    }
+  }, [messages]);
 
-    const userMsg = {
-      id: Date.now(),
-      role: 'user',
-      text,
-      ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+  useEffect(() => {
+    async function loadUser() {
+      const user = await getCurrentUser();
+      if (!user) {
+        navigate('/login');
+        return;
+      }
+      try {
+        const profile = await getUserProfile(user.id);
+        setInitials(getInitials(profile?.full_name || user.email || ''));
+      } catch {
+        setInitials(getInitials(user.email || ''));
+      }
+    }
+    loadUser();
+  }, [navigate]);
+
+  const submitMessage = async (text) => {
+    if (!text || sending) return;
+
+    if (text.length > MAX_MESSAGE_LENGTH) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: 'coach',
+          text: `That message is too long. Please keep it under ${MAX_MESSAGE_LENGTH} characters.`,
+          ts: timestamp(),
+          error: true,
+        },
+      ]);
+      return;
+    }
+
+    const userMsg = { id: Date.now(), role: 'user', text, ts: timestamp() };
     setMessages((prev) => [...prev, userMsg]);
     setInputValue('');
+    setSending(true);
     setIsTyping(true);
 
     try {
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'claude-sonnet-4-6',
-          max_tokens: 1000,
-          system: `You are Spotter AI, an elite AI personal trainer and coach inside the Spotter fitness app. The user is "Guest Athlete". 
-You have access to their data:
-- Current weight: 182.4 lbs
-- Streak: 14 days (PB: 21)
-- HRV: 68ms (+12% vs 7-day baseline)
-- Sleep score: 87/100 (7h 42m)
-- Resting HR: 52 bpm
-- CNS Fatigue: Low
-- Training Load: Medium (340 AU / 7d)
-- This week: Strength Training 4/5 sessions, Cardio Baseline 120/150 min, Mobility 2/3 sessions
-- PRs: Squat 275 lbs, Bench Press 185 lbs (est. new 1RM 197 lbs), Deadlift 315 lbs
-- Last session: Leg Day — Power (482 kcal, yesterday)
-- Upcoming: Push Day - Hypertrophy today 6pm, Active Recovery Walk tomorrow 8am, Pull Day - Strength Friday 7am
+      const { reply, interactionId } = await sendCoachMessage(text, previousInteractionId.current);
+      previousInteractionId.current = interactionId;
+      localStorage.setItem('spotter_last_interaction_id', interactionId || '');
 
-Be concise, expert, and warm. Use specific numbers from their data. Keep responses under 120 words. Format lists with ① ② ③ etc. Don't use markdown bold/asterisks.`,
-          messages: [
-            ...messages.map((m) => ({
-              role: m.role === 'coach' ? 'assistant' : 'user',
-              content: m.text || (m.warmup ? 'Here is the warm-up protocol...' : ''),
-            })).filter((m) => m.content),
-            { role: 'user', content: text },
-          ],
-        }),
-      });
-
-      const data = await response.json();
-      const replyText =
-        data.content?.find((b) => b.type === 'text')?.text ||
-        'Something went wrong. Please try again.';
-
-      setIsTyping(false);
+      setMessages((prev) => [
+        ...prev,
+        { id: Date.now() + 1, role: 'coach', text: reply, ts: timestamp() },
+      ]);
+    } catch (err) {
       setMessages((prev) => [
         ...prev,
         {
           id: Date.now() + 1,
           role: 'coach',
-          text: replyText,
-          ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          text: err.message || 'Spotter AI is temporarily unavailable. Please try again.',
+          ts: timestamp(),
+          error: true,
+          onRetry: () => submitMessage(text),
         },
       ]);
-    } catch {
+    } finally {
       setIsTyping(false);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now() + 1,
-          role: 'coach',
-          text: 'Connection error — please try again.',
-          ts: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
+      setSending(false);
     }
+  };
+
+  const handleSend = () => {
+    const text = inputValue.trim();
+    submitMessage(text);
   };
 
   const handleKeyDown = (e) => {
@@ -284,7 +328,7 @@ Be concise, expert, and warm. Use specific numbers from their data. Keep respons
               </button>
               <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-[#0d221f]">
                 <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#d8c7ff] to-[#8f5dff] text-[0.65rem] font-semibold text-white">
-                  GA
+                  {initials}
                 </div>
               </div>
             </div>
@@ -324,7 +368,7 @@ Be concise, expert, and warm. Use specific numbers from their data. Keep respons
                     msg.role === 'coach' ? (
                       <CoachMessage key={msg.id} msg={msg} />
                     ) : (
-                      <UserMessage key={msg.id} msg={msg} />
+                      <UserMessage key={msg.id} msg={msg} initials={initials} />
                     )
                   )}
                   {isTyping && <TypingIndicator />}
@@ -365,15 +409,9 @@ Be concise, expert, and warm. Use specific numbers from their data. Keep respons
                       }}
                     />
                     <div className="flex items-center gap-2">
-                      <button className="text-[#4a5a58] transition hover:text-[#cdb7ff]">
-                        <Paperclip size={16} />
-                      </button>
-                      <button className="text-[#4a5a58] transition hover:text-[#cdb7ff]">
-                        <Mic size={16} />
-                      </button>
                       <button
                         onClick={handleSend}
-                        disabled={!inputValue.trim()}
+                        disabled={!inputValue.trim() || sending}
                         className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-r from-[#8c4dff] via-[#995bff] to-[#b487ff] text-white shadow-[0_6px_20px_rgba(140,77,255,0.3)] transition hover:translate-y-[-1px] disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:translate-y-0"
                       >
                         <Send size={13} />
