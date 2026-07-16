@@ -335,7 +335,7 @@ function AICoach() {
           </header>
 
           {/* Page content */}
-          <main className="relative z-10 flex-1 overflow-hidden px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+          <main className="spotter-scroll relative z-10 flex-1 overflow-hidden px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="mx-auto flex h-full max-w-[1720px] flex-col">
               {/* Full-width chat panel */}
               <article className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-white/7 bg-[linear-gradient(180deg,#111917_0%,#101715_100%)] shadow-[0_0_0_1px_rgba(255,255,255,0.015),0_0_32px_rgba(181,140,255,0.06)]">

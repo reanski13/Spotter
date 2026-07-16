@@ -3,3 +3,18 @@
 body {
   margin: 0;
 }
+
+/* Custom scrollbar for dashboard main area */
+.spotter-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.spotter-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.spotter-scroll::-webkit-scrollbar-thumb {
+  background: rgba(168, 85, 247, 0.25);
+  border-radius: 999px;
+}
+.spotter-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(168, 85, 247, 0.45);
+}
