@@ -52,12 +52,20 @@ export function calculateBmi(bodyWeightKg, heightCm) {
   const weight = Number(bodyWeightKg);
   const height = Number(heightCm);
 
-  if (!weight || !height || weight <= 0 || height <= 0) {
+  if (
+    !Number.isFinite(weight) ||
+    !Number.isFinite(height) ||
+    weight <= 0 ||
+    height <= 0
+  ) {
     return null;
   }
 
   const heightMeters = height / 100;
-  return Number((weight / (heightMeters * heightMeters)).toFixed(1));
+
+  return Number(
+    (weight / (heightMeters * heightMeters)).toFixed(1)
+  );
 }
 
 function validateProgressPayload(payload) {
@@ -69,12 +77,22 @@ function validateProgressPayload(payload) {
     throw new Error('Record date is required.');
   }
 
-  if (!payload.body_weight || Number(payload.body_weight) <= 0) {
+  if (
+    payload.body_weight === '' ||
+    !Number.isFinite(Number(payload.body_weight)) ||
+    Number(payload.body_weight) <= 0
+  ) {
     throw new Error('Body weight must be greater than zero.');
   }
 
-  if (!payload.height_cm || Number(payload.height_cm) <= 0) {
-    throw new Error('Please set your height in your profile before adding progress records.');
+  if (
+    payload.height_cm === '' ||
+    !Number.isFinite(Number(payload.height_cm)) ||
+    Number(payload.height_cm) <= 0
+  ) {
+    throw new Error(
+      'Please set your height in your profile before adding progress records.'
+    );
   }
 }
 
@@ -87,11 +105,18 @@ function validatePersonalRecordPayload(payload) {
     throw new Error('Please select an exercise.');
   }
 
-  if (!payload.record_type || !VALID_PERSONAL_RECORD_TYPES.includes(payload.record_type)) {
+  if (
+    !payload.record_type ||
+    !VALID_PERSONAL_RECORD_TYPES.includes(payload.record_type)
+  ) {
     throw new Error('Please select a valid personal record type.');
   }
 
-  if (!payload.record_value || Number(payload.record_value) <= 0) {
+  if (
+    payload.record_value === '' ||
+    !Number.isFinite(Number(payload.record_value)) ||
+    Number(payload.record_value) <= 0
+  ) {
     throw new Error('Record value must be greater than zero.');
   }
 
@@ -109,6 +134,43 @@ function normalizePersonalRecord(record) {
     ...record,
     exercise: record.exercises ?? null,
   };
+}
+
+async function getLatestProgressRecord(userId) {
+  const { data, error } = await supabase
+    .from('progress_records')
+    .select(PROGRESS_COLUMNS)
+    .eq('user_id', userId)
+    .order('record_date', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(1);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data?.[0] ?? null;
+}
+
+async function syncProfileWeightFromProgress(userId) {
+  const latestRecord = await getLatestProgressRecord(userId);
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({
+      weight_kg: latestRecord
+        ? Number(latestRecord.body_weight)
+        : null,
+    })
+    .eq('user_id', userId);
+
+  if (error) {
+    throw new Error(
+      `Progress saved, but Profile synchronization failed: ${error.message}`
+    );
+  }
+
+  return latestRecord;
 }
 
 export async function getProgressProfile(userId) {
@@ -131,7 +193,9 @@ export async function getProgressProfile(userId) {
 
 export async function getUserProgressRecords(userId) {
   if (!userId) {
-    throw new Error('User ID is required to fetch progress records.');
+    throw new Error(
+      'User ID is required to fetch progress records.'
+    );
   }
 
   const { data, error } = await supabase
@@ -151,10 +215,15 @@ export async function getUserProgressRecords(userId) {
 export async function createProgressRecord(payload) {
   validateProgressPayload(payload);
 
-  const bmiValue = calculateBmi(payload.body_weight, payload.height_cm);
+  const bmiValue = calculateBmi(
+    payload.body_weight,
+    payload.height_cm
+  );
 
   if (!bmiValue) {
-    throw new Error('BMI could not be calculated. Please check your height and weight.');
+    throw new Error(
+      'BMI could not be calculated. Please check your height and weight.'
+    );
   }
 
   const { data, error } = await supabase
@@ -173,6 +242,8 @@ export async function createProgressRecord(payload) {
     throw new Error(error.message);
   }
 
+  await syncProfileWeightFromProgress(payload.user_id);
+
   return data;
 }
 
@@ -183,10 +254,15 @@ export async function updateProgressRecord(progressId, payload) {
 
   validateProgressPayload(payload);
 
-  const bmiValue = calculateBmi(payload.body_weight, payload.height_cm);
+  const bmiValue = calculateBmi(
+    payload.body_weight,
+    payload.height_cm
+  );
 
   if (!bmiValue) {
-    throw new Error('BMI could not be calculated. Please check your height and weight.');
+    throw new Error(
+      'BMI could not be calculated. Please check your height and weight.'
+    );
   }
 
   const { data, error } = await supabase
@@ -206,12 +282,16 @@ export async function updateProgressRecord(progressId, payload) {
     throw new Error(error.message);
   }
 
+  await syncProfileWeightFromProgress(payload.user_id);
+
   return data;
 }
 
 export async function deleteProgressRecord(progressId, userId) {
   if (!progressId || !userId) {
-    throw new Error('Progress record ID and user ID are required.');
+    throw new Error(
+      'Progress record ID and user ID are required.'
+    );
   }
 
   const { error } = await supabase
@@ -224,12 +304,16 @@ export async function deleteProgressRecord(progressId, userId) {
     throw new Error(error.message);
   }
 
+  await syncProfileWeightFromProgress(userId);
+
   return true;
 }
 
 export async function getUserPersonalRecords(userId) {
   if (!userId) {
-    throw new Error('User ID is required to fetch personal records.');
+    throw new Error(
+      'User ID is required to fetch personal records.'
+    );
   }
 
   const { data, error } = await supabase
@@ -301,7 +385,9 @@ export async function updatePersonalRecord(recordId, payload) {
 
 export async function deletePersonalRecord(recordId, userId) {
   if (!recordId || !userId) {
-    throw new Error('Personal record ID and user ID are required.');
+    throw new Error(
+      'Personal record ID and user ID are required.'
+    );
   }
 
   const { error } = await supabase

@@ -32,6 +32,7 @@ import {
   updateSchedule,
   updateScheduleStatus,
 } from '../../services/scheduleService';
+import { getUserWorkouts } from '../../services/workoutService';
 
 const sidebarItems = [
   { label: 'Dashboard', icon: LayoutGrid, to: '/dashboard' },
@@ -82,6 +83,7 @@ const statusStyles = {
 const weekdayLabels = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
 const emptyForm = {
+  workout_id: '',
   workout_title: '',
   scheduled_date: getLocalIsoDate(),
   scheduled_time: '',
@@ -281,6 +283,7 @@ function filterSchedules(schedules, query) {
 
 function buildFormFromSchedule(schedule) {
   return {
+    workout_id: schedule.workout_id ?? '',
     workout_title: schedule.workout_title ?? '',
     scheduled_date: schedule.scheduled_date ?? getLocalIsoDate(),
     scheduled_time: formatTimeForInput(schedule.scheduled_time),
@@ -315,6 +318,7 @@ function WorkoutSchedule() {
   const todayIso = useMemo(() => getLocalIsoDate(), []);
   const [user, setUser] = useState(null);
   const [schedules, setSchedules] = useState([]);
+  const [workouts, setWorkouts] = useState([]);
   const [currentMonth, setCurrentMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
@@ -349,8 +353,13 @@ function WorkoutSchedule() {
 
       setUser(currentUser);
 
-      const records = await getUserSchedules(currentUser.id);
-      setSchedules(sortSchedules(records));
+      const [scheduleRecords, workoutRecords] = await Promise.all([
+        getUserSchedules(currentUser.id),
+        getUserWorkouts(currentUser.id),
+      ]);
+
+      setSchedules(sortSchedules(scheduleRecords));
+      setWorkouts(workoutRecords ?? []);
     } catch (error) {
       setErrorMessage(error.message || 'Failed to load schedules.');
     } finally {
@@ -401,6 +410,11 @@ function WorkoutSchedule() {
     };
   }, [schedules]);
 
+  const selectedFormWorkout = useMemo(
+    () => workouts.find((workout) => workout.workout_id === formData.workout_id) ?? null,
+    [workouts, formData.workout_id]
+  );
+
   const monthLabel = currentMonth.toLocaleDateString('en-US', {
     month: 'long',
     year: 'numeric',
@@ -437,6 +451,17 @@ function WorkoutSchedule() {
     setShowFormModal(false);
     setFormData(emptyForm);
     setFormMode('create');
+  }
+
+  function handleWorkoutSelection(workoutId) {
+    const selectedWorkout = workouts.find((workout) => workout.workout_id === workoutId);
+
+    setFormData((current) => ({
+      ...current,
+      workout_id: workoutId,
+      workout_title: selectedWorkout?.workout_title ?? current.workout_title,
+      notes: selectedWorkout?.notes ?? current.notes,
+    }));
   }
 
   async function handleSubmitSchedule(event) {
@@ -972,6 +997,58 @@ function WorkoutSchedule() {
             </div>
 
             <form onSubmit={handleSubmitSchedule} className="mt-5 grid gap-3">
+              <div>
+                <label className="mb-2 block text-[0.76rem] font-medium text-[#dbe8e6]">
+                  Choose Saved Workout
+                </label>
+                <select
+                  value={formData.workout_id}
+                  onChange={(event) => handleWorkoutSelection(event.target.value)}
+                  className="h-11 w-full rounded-[12px] border border-white/8 bg-[#0b1715] px-4 text-[#e2eceb] outline-none"
+                >
+                  <option value="">Custom schedule</option>
+                  {workouts.map((workout) => (
+                    <option key={workout.workout_id} value={workout.workout_id}>
+                      {workout.workout_title} ({workout.workout_exercises?.length ?? 0} exercises)
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[0.72rem] text-[#819390]">
+                  Select a saved workout or leave this as Custom schedule.
+                </p>
+              </div>
+
+              {selectedFormWorkout && (
+                <div className="rounded-[12px] border border-[#cdb0ff]/15 bg-[#12101c] p-3">
+                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[#cdb7ff]">
+                    Workout Preview
+                  </p>
+                  <div className="mt-3 grid gap-2">
+                    {(selectedFormWorkout.workout_exercises ?? []).map((entry) => (
+                      <div
+                        key={entry.workout_exercise_id}
+                        className="rounded-[10px] border border-white/6 bg-white/[0.03] px-3 py-2"
+                      >
+                        <p className="text-[0.82rem] font-medium text-[#e2eceb]">
+                          {entry.exercise?.exercise_name ?? 'Unknown Exercise'}
+                        </p>
+                        <p className="mt-1 text-[0.72rem] text-[#8ea09d]">
+                          {entry.sets} sets × {entry.reps} reps
+                          {entry.weight_used !== null && entry.weight_used !== undefined
+                            ? ` • ${entry.weight_used} kg`
+                            : ' • Bodyweight'}
+                        </p>
+                      </div>
+                    ))}
+                    {(selectedFormWorkout.workout_exercises ?? []).length === 0 && (
+                      <p className="text-[0.78rem] text-[#8ea09d]">
+                        This workout has no exercises.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <input
                 type="text"
                 value={formData.workout_title}
@@ -1165,6 +1242,41 @@ function WorkoutSchedule() {
               <SmallStat label="Category" value={categoryStyles[selectedSchedule.category]?.label ?? 'Strength'} />
               <SmallStat label="Status" value={selectedSchedule.status} />
             </div>
+
+            {selectedSchedule.workout && (
+              <div className="mt-5 rounded-[14px] border border-[#cdb0ff]/15 bg-[#12101c] p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-[#cdb7ff]">
+                      Linked Workout
+                    </p>
+                    <p className="mt-1 text-[0.95rem] font-medium text-[#e2eceb]">
+                      {selectedSchedule.workout.workout_title}
+                    </p>
+                  </div>
+                  <Dumbbell size={18} className="text-[#cdb7ff]" />
+                </div>
+
+                <div className="mt-3 grid gap-2">
+                  {(selectedSchedule.workout.workout_exercises ?? []).map((entry) => (
+                    <div
+                      key={entry.workout_exercise_id}
+                      className="rounded-[10px] border border-white/6 bg-white/[0.03] px-3 py-2"
+                    >
+                      <p className="text-[0.82rem] font-medium text-[#e2eceb]">
+                        {entry.exercise?.exercise_name ?? 'Unknown Exercise'}
+                      </p>
+                      <p className="mt-1 text-[0.72rem] text-[#8ea09d]">
+                        {entry.sets} sets × {entry.reps} reps
+                        {entry.weight_used !== null && entry.weight_used !== undefined
+                          ? ` • ${entry.weight_used} kg`
+                          : ' • Bodyweight'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="mt-5 flex flex-wrap gap-2">
               <button
