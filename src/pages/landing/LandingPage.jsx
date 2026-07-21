@@ -96,13 +96,7 @@ function LandingPage() {
             </div>
 
             <div className="flex items-center gap-3">
-              <button
-                type="button"
-                className="hidden h-10 w-10 items-center justify-center rounded-full border border-white/8 bg-white/5 text-[#dbe8e5] transition hover:border-white/20 hover:bg-white/8 sm:flex"
-                aria-label="Notifications"
-              >
-                <Bell size={16} />
-              </button>
+              
               
               <button
                 type="button"
