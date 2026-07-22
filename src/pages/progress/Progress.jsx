@@ -1107,7 +1107,7 @@ function Progress() {
             </div>
           </header>
 
-          <main className="relative z-10 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
+          <main className="spotter-scroll relative z-10 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 xl:px-10 2xl:px-12">
             <div className="mx-auto max-w-[1720px]">
               <section className="flex flex-wrap items-end justify-between gap-3">
                 <div>
